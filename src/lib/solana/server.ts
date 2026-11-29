@@ -1,0 +1,121 @@
+/**
+ * Server-only Solana helpers. The treasury key comes from TREASURY_SECRET_KEY (or, for local
+ * development only, .secrets/treasury.json written by scripts/deploy-rlo.mjs) and never reaches the browser.
+ * Confirmation polls over HTTP so it works without WebSockets (serverless, proxies).
+ */
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { Connection, Keypair, PublicKey, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
+import { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import bs58 from "bs58";
+import { RLO_DECIMALS } from "@/game/data";
+
+const RPC = process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.devnet.solana.com";
+export const conn = new Connection(RPC, "confirmed");
+export const TOKEN_PROGRAM = TOKEN_2022_PROGRAM_ID;
+export const UNIT = 10n ** BigInt(RLO_DECIMALS);
+
+function readLocal(file: string) {
+  try {
+    return fs.readFileSync(path.join(process.cwd(), ".secrets", file), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+let treasury: Keypair | null | undefined;
+export function getTreasury(): Keypair | null {
+  if (treasury !== undefined) return treasury;
+  const env = process.env.TREASURY_SECRET_KEY?.trim();
+  try {
+    if (env) treasury = Keypair.fromSecretKey(env.startsWith("[") ? Uint8Array.from(JSON.parse(env)) : bs58.decode(env));
+    else {
+      const local = readLocal("treasury.json");
+      treasury = local ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(local))) : null;
+    }
+  } catch {
+    treasury = null;
+  }
+  return treasury;
+}
+
+export function getMint(): PublicKey | null {
+  const env = process.env.NEXT_PUBLIC_RLO_MINT?.trim();
+  if (env) return new PublicKey(env);
+  const local = readLocal("rlo-mint.json");
+  return local ? new PublicKey(JSON.parse(local).mint) : null;
+}
+
+export const ata = (owner: PublicKey, mint: PublicKey) => getAssociatedTokenAddressSync(mint, owner, false, TOKEN_PROGRAM);
+
+export async function balanceOf(owner: PublicKey, mint: PublicKey) {
+  try {
+    const b = await conn.getTokenAccountBalance(ata(owner, mint));
+    return BigInt(b.value.amount);
+  } catch {
+    return 0n;
+  }
+}
+
+export async function buildTx(ixs: TransactionInstruction[], payer: PublicKey) {
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const msg = new TransactionMessage({ payerKey: payer, recentBlockhash: blockhash, instructions: ixs }).compileToV0Message();
+  return { tx: new VersionedTransaction(msg), lastValidBlockHeight };
+}
+
+export async function waitFor(sig: string, timeoutMs = 45_000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const { value } = await conn.getSignatureStatuses([sig]);
+    const st = value[0];
+    if (st?.err) throw new Error(`Transaction failed: ${JSON.stringify(st.err)}`);
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return;
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  throw new Error("Transaction was not confirmed in time");
+}
+
+/* Orders are stateless: the server signs what it built, and checks it again on submit. */
+function secret() {
+  const s = process.env.ORDER_SIGNING_SECRET;
+  if (s) return s;
+  const t = getTreasury();
+  return t ? createHash("sha256").update(t.secretKey).digest("hex") : "";
+}
+
+export interface Order {
+  shopId: string;
+  owner: string;
+  amount: string; // base units
+  msgHash: string;
+  exp: number;
+}
+
+export const hashMessage = (tx: VersionedTransaction) => createHash("sha256").update(tx.message.serialize()).digest("hex");
+
+export function signOrder(o: Order) {
+  const body = Buffer.from(JSON.stringify(o)).toString("base64url");
+  const mac = createHmac("sha256", secret()).update(body).digest("base64url");
+  return `${body}.${mac}`;
+}
+
+export function readOrder(token: string): Order | null {
+  const [body, mac] = token.split(".");
+  if (!body || !mac) return null;
+  const want = createHmac("sha256", secret()).update(body).digest();
+  const got = Buffer.from(mac, "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  const o = JSON.parse(Buffer.from(body, "base64url").toString()) as Order;
+  return o.exp > Date.now() ? o : null;
+}
+
+export function parseOwner(v: unknown) {
+  try {
+    return typeof v === "string" ? new PublicKey(v) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });

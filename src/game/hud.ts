@@ -1,0 +1,38 @@
+"use client";
+
+import { create } from "zustand";
+
+/** Transient UI state shared between the Phaser scene and the React HUD (not saved). */
+interface Hud {
+  prompt: string | null;
+  /** 0..1 while harvesting, null otherwise. */
+  progress: number | null;
+  /** True while the player stands at the end of the dock, where the boat is moored. */
+  atDock: boolean;
+  /** Touch stick direction, each axis -1..1. */
+  stick: { x: number; y: number };
+  /** Touch button presses, counted so the scene can tell a new press from an old one. */
+  acts: number;
+  fires: number;
+  setStick: (x: number, y: number) => void;
+  pressAct: () => void;
+  pressFire: () => void;
+  setAtDock: (v: boolean) => void;
+  setPrompt: (p: string | null) => void;
+  setProgress: (p: number | null) => void;
+}
+
+export const useHud = create<Hud>((set) => ({
+  prompt: null,
+  progress: null,
+  atDock: false,
+  stick: { x: 0, y: 0 },
+  acts: 0,
+  fires: 0,
+  setStick: (x, y) => set({ stick: { x, y } }),
+  pressAct: () => set((s) => ({ acts: s.acts + 1 })),
+  pressFire: () => set((s) => ({ fires: s.fires + 1 })),
+  setAtDock: (atDock) => set((s) => (s.atDock === atDock ? s : { atDock })),
+  setPrompt: (prompt) => set((s) => (s.prompt === prompt ? s : { prompt })),
+  setProgress: (progress) => set({ progress }),
+}));
