@@ -44,6 +44,10 @@ The game plays without any wallet or token. The RLO shop needs the steps below.
 
 ## Deploy RLO on devnet
 
+Current deployment: RLO mint [`Hgv13VEazkjhyQJkSTcvFcxF4n8JsabQCk9LxNEiUHDu`](https://explorer.solana.com/address/Hgv13VEazkjhyQJkSTcvFcxF4n8JsabQCk9LxNEiUHDu?cluster=devnet), pool [`2nVcSLA44NPPXG79REW9FG2H8ce8bePe4fMpn9pQTiEi`](https://explorer.solana.com/address/2nVcSLA44NPPXG79REW9FG2H8ce8bePe4fMpn9pQTiEi?cluster=devnet).
+
+To deploy your own:
+
 1. Put the pool wallet in `.secrets/treasury.json` (gitignored, JSON byte array), or run the deploy script once to create a new one. The script prints the pool address.
    ```bash
    node scripts/deploy-rlo.mjs
