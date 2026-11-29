@@ -1,6 +1,7 @@
 "use client";
 
 import { shortAddress } from "@/lib/solana/config";
+import { useGame } from "@/game/store";
 import { useRlo } from "@/lib/useRlo";
 import { useWallet } from "@/lib/wallet/context";
 import { Rlo } from "./ui";
@@ -23,6 +24,11 @@ export function WalletChip() {
         <Rlo amount={info?.balance ?? "…"} />
       </p>
       <p className="text-[10px] opacity-70">Solana devnet, test token</p>
+      {info?.configured && !info.faucet && (
+        <button className="board board-sun mt-1 !min-h-7 w-full justify-center text-xs" onClick={() => useGame.getState().setPanel("tasks")}>
+          Starter faucet ready
+        </button>
+      )}
     </div>
   );
 }

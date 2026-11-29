@@ -6,6 +6,7 @@ import { KIND_LABEL, TASKS, nextReset, type TaskKind } from "@/game/tasks";
 import { explorerTx } from "@/lib/solana/config";
 import { claimKey, useTasks } from "@/lib/useTasks";
 import { useWallet } from "@/lib/wallet/context";
+import { FaucetCard } from "../FaucetCard";
 import { Plank, Rlo, Sprite } from "../ui";
 
 const KINDS: TaskKind[] = ["daily", "weekly", "once", "survivor"];
@@ -47,6 +48,7 @@ export function TasksPanel() {
 
   return (
     <Plank title="Tasks and rewards" onClose={close} className="w-[min(94vw,640px)]">
+      <FaucetCard hideWhenClaimed />
       <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Task types">
         {KINDS.map((k) => {
           const n = ready(k);

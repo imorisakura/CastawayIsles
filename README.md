@@ -52,7 +52,26 @@ The game plays without any wallet or token. The RLO shop needs the steps below.
 3. Run the script again. It mints `RLO Devnet Test Coin` (Token-2022 with on-chain metadata, 6 decimals, 10,000,000 supply to the treasury) and writes `.secrets/rlo-mint.json`.
 4. Put the printed `NEXT_PUBLIC_RLO_MINT` into `.env.local` and Vercel.
 
-The treasury is the game pool. It pays every transaction fee, pays task rewards, sends 200 RLO from the in-game faucet (only when a player holds under 50 RLO) and receives shop payments.
+The treasury is the game pool. It pays every transaction fee, pays task rewards and the starter faucet, and receives shop payments. Keep it topped up with devnet SOL: every faucet claim sends 0.1 SOL.
+
+## Starter faucet
+
+Each wallet can claim once, ever: **0.1 devnet SOL and 10 RLO** in one transaction from the pool (Tasks panel, the shop, or the "Starter faucet ready" button on the wallet chip). The payout carries the memo `castaway:faucet` on the player's RLO account; the server reads it back before paying, so a wallet that has claimed is refused for good. Claims are also limited to 3 an hour per connection.
+
+## Marlo's shop (Normal difficulty)
+
+Prices and stock are tuned so supplies save time and lives without skipping the main path. Stock is per wallet and checked by the server from the purchase memos (`castaway:shop:<item>:<UTC day>:<nonce>`).
+
+| Item | Price | Stock |
+| --- | --- | --- |
+| Ration pack | 6 RLO | 3 a day |
+| Water flask | 4 RLO | 3 a day |
+| Rope x2 | 6 RLO | 3 a day |
+| Campfire kit | 8 RLO | 2 a day |
+| Sailcloth x3 | 18 RLO | 1 a day |
+| Iron ore x2 | 24 RLO | 2 a day |
+| Compass (halves crossing costs) | 25 RLO | 1 per wallet |
+| Steel axe | 45 RLO | 1 per wallet |
 
 ## Environment
 

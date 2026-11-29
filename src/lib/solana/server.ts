@@ -121,20 +121,48 @@ export function parseOwner(v: unknown) {
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+/** Memos the game writes on chain. The chain is the ledger; the server keeps no database. */
+export const FAUCET_MEMO = "castaway:faucet";
+export const shopMemo = (shopId: string, day: string, nonce: string) => `castaway:shop:${shopId}:${day}:${nonce}`;
+const SHOP_MEMO_RE = /castaway:shop:([a-z0-9_]+):(\d{4}-\d{2}-\d{2})/;
+
+export interface Ledger {
+  /** `${taskId}|${period}` -> signature */
+  tasks: Record<string, string>;
+  /** Signature of the starter faucet claim, if any. */
+  faucet: string | null;
+  /** Purchases per shop item today (UTC) and ever. */
+  shopToday: Record<string, number>;
+  shopEver: Record<string, number>;
+}
+
 /**
- * Claimed task rewards for a wallet, read back from the memos on its RLO account. Each payout
- * carries `castaway:task:<id>:<period>`, so the chain itself is the claim ledger and the server
- * keeps no database. Returns `${taskId}|${period}` -> signature.
+ * Everything a wallet has claimed or bought, read back from the memos on its RLO account.
+ * Every faucet claim, task reward and purchase touches that account and carries a memo.
  */
-export async function claimedTasks(owner: PublicKey, mint: PublicKey) {
-  const out: Record<string, string> = {};
+export async function readLedger(owner: PublicKey, mint: PublicKey, today = new Date().toISOString().slice(0, 10)): Promise<Ledger> {
+  const out: Ledger = { tasks: {}, faucet: null, shopToday: {}, shopEver: {} };
   const sigs = await conn.getSignaturesForAddress(ata(owner, mint), { limit: 1000 }, "confirmed");
   for (const s of sigs) {
     if (s.err || !s.memo) continue;
-    const m = s.memo.match(CLAIM_MEMO_RE);
-    if (m) out[`${m[1]}|${m[2]}`] ??= s.signature;
+    const task = s.memo.match(CLAIM_MEMO_RE);
+    if (task) out.tasks[`${task[1]}|${task[2]}`] ??= s.signature;
+    if (s.memo.includes(FAUCET_MEMO)) out.faucet ??= s.signature;
+    const shop = s.memo.match(SHOP_MEMO_RE);
+    if (shop) {
+      out.shopEver[shop[1]] = (out.shopEver[shop[1]] ?? 0) + 1;
+      if (shop[2] === today) out.shopToday[shop[1]] = (out.shopToday[shop[1]] ?? 0) + 1;
+    }
   }
   return out;
+}
+
+export const claimedTasks = async (owner: PublicKey, mint: PublicKey) => (await readLedger(owner, mint)).tasks;
+
+/** How many more of a shop item this wallet may buy now. */
+export function stockLeft(l: Ledger, item: { id: string; limit: { per: "day" | "ever"; n: number } }) {
+  const used = (item.limit.per === "day" ? l.shopToday : l.shopEver)[item.id] ?? 0;
+  return Math.max(0, item.limit.n - used);
 }
 
 /** Best-effort limiter for one server instance: `limit` hits per `windowMs` per key. */

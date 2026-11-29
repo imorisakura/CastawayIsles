@@ -41,7 +41,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   water_flask: { id: "water_flask", name: "Water flask", desc: "Fresh water for the crossing.", food: { thirst: 60 } },
   ration: { id: "ration", name: "Ration pack", desc: "Biscuits and dried fish.", food: { hunger: 60, health: 10 } },
   sail: { id: "sail", name: "Sail", desc: "Needed for the sailboat." },
-  compass: { id: "compass", name: "Compass", desc: "Shows every resource on the island map." },
+  compass: { id: "compass", name: "Compass", desc: "Halves what each sea crossing costs you." },
   campfire_kit: { id: "campfire_kit", name: "Campfire kit", desc: "Place it to rest through the night." },
 };
 
@@ -123,7 +123,14 @@ export const ISLANDS: IslandDef[] = [
   { id: 3, name: "Beacon Isle", blurb: "An old lighthouse on the shipping lane. Light it to be rescued.", seed: 83, needsBoat: 3, crossing: 26, chart: { x: 86, y: 22 }, nodes: { palm: 10, driftwood: 6, bush: 6, rock: 5, crate: 1, spring: 1 }, jungle: 0.25 },
 ];
 
-/** The trader sells for RLO, a devnet test token with no value. Prices are in whole RLO. */
+/** Difficulty the economy and survival numbers are tuned for. */
+export const DIFFICULTY = "Normal";
+
+/**
+ * The trader sells for RLO, a devnet test token with no value. Prices are in whole RLO.
+ * Normal difficulty: supplies save time and lives, but the main path (axe, raft, sailboat,
+ * pickaxe, outrigger) still has to be played. Stock is per wallet and checked by the server.
+ */
 export interface ShopItem {
   id: string;
   item: ItemId;
@@ -131,21 +138,27 @@ export interface ShopItem {
   price: number;
   label: string;
   desc: string;
+  /** Per-wallet stock: `day` resets at 00:00 UTC, `ever` is for the life of the wallet. */
+  limit: { per: "day" | "ever"; n: number };
 }
 
 export const SHOP: ShopItem[] = [
-  { id: "ration", item: "ration", qty: 2, price: 10, label: "Ration packs x2", desc: "Hunger +60 and health +10 each." },
-  { id: "flask", item: "water_flask", qty: 2, price: 10, label: "Water flasks x2", desc: "Thirst +60 each." },
-  { id: "rope", item: "rope", qty: 4, price: 15, label: "Rope coil x4", desc: "Skip the fiber twisting." },
-  { id: "cloth", item: "cloth", qty: 3, price: 20, label: "Sailcloth x3", desc: "Enough for one sail." },
-  { id: "compass", item: "compass", qty: 1, price: 25, label: "Compass", desc: "Shows every resource on the island map." },
-  { id: "steel_axe", item: "steel_axe", qty: 1, price: 40, label: "Steel axe", desc: "Fells palms twice as fast." },
-  { id: "iron", item: "iron", qty: 3, price: 45, label: "Iron ingots x3", desc: "Half of what the outrigger needs." },
+  { id: "ration", item: "ration", qty: 1, price: 6, label: "Ration pack", desc: "Hunger +60 and health +10.", limit: { per: "day", n: 3 } },
+  { id: "flask", item: "water_flask", qty: 1, price: 4, label: "Water flask", desc: "Thirst +60.", limit: { per: "day", n: 3 } },
+  { id: "rope", item: "rope", qty: 2, price: 6, label: "Rope x2", desc: "Saves twisting 6 fiber.", limit: { per: "day", n: 3 } },
+  { id: "campfire", item: "campfire_kit", qty: 1, price: 8, label: "Campfire kit", desc: "Build a fire and sleep through the night.", limit: { per: "day", n: 2 } },
+  { id: "cloth", item: "cloth", qty: 3, price: 18, label: "Sailcloth x3", desc: "Enough cloth for one sail.", limit: { per: "day", n: 1 } },
+  { id: "compass", item: "compass", qty: 1, price: 25, label: "Compass", desc: "Halves the food, water and energy each crossing costs.", limit: { per: "ever", n: 1 } },
+  { id: "steel_axe", item: "steel_axe", qty: 1, price: 45, label: "Steel axe", desc: "Fells palms twice as fast.", limit: { per: "ever", n: 1 } },
+  { id: "iron", item: "iron", qty: 2, price: 24, label: "Iron ore x2", desc: "The outrigger needs 6. Mining is cheaper.", limit: { per: "day", n: 2 } },
 ];
 
-export const FAUCET_AMOUNT = 200;
+/** One starter claim per wallet, ever: devnet SOL and RLO from the game pool. */
+export const FAUCET_SOL = 0.1;
+export const FAUCET_RLO = 10;
 export const RLO_DECIMALS = 6;
 
 /** Survival clock: one in-game day is 4 real minutes. */
 export const DAY_SECONDS = 240;
-export const DECAY = { hunger: 100 / 300, thirst: 100 / 220, energy: 100 / 420 }; // per real second
+// Normal difficulty: full food lasts about 5.5 minutes, water about 4.5, energy about 7 (one day is 4).
+export const DECAY = { hunger: 100 / 330, thirst: 100 / 270, energy: 100 / 420 }; // per real second
