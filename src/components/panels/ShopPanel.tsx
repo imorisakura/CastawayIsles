@@ -71,6 +71,7 @@ export function ShopPanel() {
                 run(async () => {
                   const r = await buy(s.id);
                   grant(s.item, s.qty, `Marlo hands you ${s.qty} ${ITEMS[s.item].name.toLowerCase()}.`);
+                  useGame.getState().track({ purchases: 1 });
                   setNote({ text: `Bought ${s.label} for ${s.price} devnet RLO.`, sig: r.signature });
                 })
               }

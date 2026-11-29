@@ -9,6 +9,7 @@ import { ChartPanel } from "@/components/panels/ChartPanel";
 import { CraftPanel } from "@/components/panels/CraftPanel";
 import { PackPanel } from "@/components/panels/PackPanel";
 import { ShopPanel } from "@/components/panels/ShopPanel";
+import { TasksPanel } from "@/components/panels/TasksPanel";
 import { useGame } from "@/game/store";
 
 type ScenesModule = typeof import("@/game/scenes");
@@ -35,6 +36,7 @@ export default function Home() {
               {panel === "craft" && <CraftPanel />}
               {panel === "chart" && <ChartPanel />}
               {panel === "shop" && <ShopPanel />}
+              {panel === "tasks" && <TasksPanel />}
             </div>
           )}
         </>

@@ -4,9 +4,10 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DAY_SECONDS, DECAY, ISLANDS, ITEMS, NODES, RECIPES, type ItemId, type NodeKind, type Recipe } from "./data";
 import { rng } from "./art";
+import { TASKS, dayKey, weekKey, type Counter, type Counts, type Progress } from "./tasks";
 
 export type Screen = "loading" | "title" | "play" | "rescued" | "dead";
-export type Panel = null | "pack" | "craft" | "chart" | "shop";
+export type Panel = null | "pack" | "craft" | "chart" | "shop" | "tasks";
 
 export interface Stats {
   health: number;
@@ -19,6 +20,35 @@ export interface LogLine {
   id: number;
   text: string;
   tone: "good" | "bad" | "info";
+}
+
+/** Task progress. Kept across new games, so it belongs to the player, not to one castaway. */
+export interface Tally {
+  life: Counts;
+  day: { key: string; c: Counts };
+  week: { key: string; c: Counts };
+  /** Recipe ids ever crafted. */
+  made: string[];
+  /** Island ids ever reached. */
+  reached: number[];
+  /** Longest single run, in days. */
+  bestDay: number;
+  rescues: number;
+}
+
+const freshTally = (): Tally => ({ life: {}, day: { key: dayKey(), c: {} }, week: { key: weekKey(), c: {} }, made: [], reached: [0], bestDay: 1, rescues: 0 });
+
+/** Task progress with stale daily and weekly periods reset to zero. */
+export function progressOf(t: Tally, now = new Date()): Progress {
+  return {
+    day: t.day.key === dayKey(now) ? t.day.c : {},
+    week: t.week.key === weekKey(now) ? t.week.c : {},
+    life: t.life,
+    made: t.made,
+    reached: t.reached,
+    bestDay: t.bestDay,
+    rescues: t.rescues,
+  };
 }
 
 interface GameState {
@@ -38,6 +68,9 @@ interface GameState {
   sailing: null | { from: number; to: number; start: number };
   log: LogLine[];
   startedAt: number;
+  tally: Tally;
+  /** Claimed task rewards: `${wallet}|${taskId}|${period}` -> transaction signature. */
+  claims: Record<string, string>;
 
   setScreen: (s: Screen) => void;
   setPanel: (p: Panel) => void;
@@ -53,6 +86,9 @@ interface GameState {
   arrive: () => void;
   grant: (item: ItemId, qty: number, note: string) => void;
   say: (text: string, tone?: LogLine["tone"]) => void;
+  /** Counts toward tasks, and logs any task this completes. */
+  track: (events: Partial<Record<Counter, number>>, extra?: { made?: string; reached?: number; rescued?: boolean }) => void;
+  setClaims: (c: Record<string, string>) => void;
 }
 
 const FULL: Stats = { health: 100, hunger: 100, thirst: 100, energy: 100 };
@@ -83,6 +119,8 @@ export const useGame = create<GameState>()(
       screen: "loading",
       panel: null,
       ...fresh(),
+      tally: freshTally(),
+      claims: {},
 
       setScreen: (screen) => set({ screen }),
       setPanel: (panel) => set({ panel: get().panel === panel ? null : panel }),
@@ -112,6 +150,7 @@ export const useGame = create<GameState>()(
           day += 1;
         }
         set({ stats: st, clock, day });
+        if (day !== s.day) get().track({ days: 1 });
         if (st.health <= 0) set({ screen: "dead", panel: null });
       },
 
@@ -121,15 +160,20 @@ export const useGame = create<GameState>()(
         if (def.drink) {
           set({ stats: { ...s.stats, thirst: clamp(s.stats.thirst + def.drink) } });
           get().say(`You drink from the spring. Thirst +${def.drink}.`, "good");
+          get().track({ meals: 1 });
           return "drank";
         }
         const r = rng(Date.now() & 0xffffff);
         const inv = { ...s.inventory };
         const got: string[] = [];
+        let total = 0;
+        let wood = 0;
         for (const [item, [lo, hi]] of Object.entries(def.yields) as [ItemId, [number, number]][]) {
           const n = lo + Math.floor(r() * (hi - lo + 1));
           if (n > 0) {
             inv[item] = (inv[item] ?? 0) + n;
+            total += n;
+            if (item === "wood") wood += n;
             got.push(`${n} ${ITEMS[item].name.toLowerCase()}`);
           }
         }
@@ -141,6 +185,7 @@ export const useGame = create<GameState>()(
         });
         const text = got.length ? `+ ${got.join(", ")}` : "Nothing useful here.";
         get().say(text, got.length ? "good" : "info");
+        if (total) get().track({ gathered: total, wood });
         return text;
       },
 
@@ -154,6 +199,7 @@ export const useGame = create<GameState>()(
         if (food.health) st.health = clamp(st.health + food.health);
         set({ stats: st, inventory: { ...s.inventory, [item]: count(s.inventory, item) - 1 } });
         get().say(`You use ${ITEMS[item].name.toLowerCase()}.`, "good");
+        get().track({ meals: 1 });
         return true;
       },
 
@@ -182,17 +228,20 @@ export const useGame = create<GameState>()(
           const tier = { raft: 1, sailboat: 2, outrigger: 3 }[r.makes];
           set({ inventory: inv, boat: tier });
           get().say(`Your ${r.label.toLowerCase()} is moored at the dock.`, "good");
+          get().track({ crafted: 1 }, { made: r.id });
           return "ok";
         }
         if (r.makes === "beacon") {
           set({ inventory: inv, beaconLit: true });
           get().say("The beacon blazes. A ship turns toward the island.", "good");
+          get().track({ crafted: 1 }, { made: r.id, rescued: true });
           setTimeout(() => set({ screen: "rescued", panel: null }), 2600);
           return "ok";
         }
         inv[r.makes] = count(inv, r.makes) + 1;
         set({ inventory: inv });
         get().say(`Crafted: ${r.label}.`, "good");
+        get().track({ crafted: 1 }, { made: r.id });
         return "ok";
       },
 
@@ -204,6 +253,7 @@ export const useGame = create<GameState>()(
           campfires: [...s.campfires, { island: s.island, x, y }],
         });
         get().say("Campfire built. Rest beside it to sleep through the night.", "good");
+        get().track({ fires: 1 });
         return true;
       },
 
@@ -223,6 +273,7 @@ export const useGame = create<GameState>()(
           },
         });
         get().say("You sleep by the fire and wake at dawn.", "good");
+        get().track(s.clock > DAY_SECONDS * 0.06 ? { nights: 1, days: 1 } : { nights: 1 });
         return "ok";
       },
 
@@ -246,7 +297,38 @@ export const useGame = create<GameState>()(
           stats: { ...s.stats, hunger: clamp(s.stats.hunger - cost), thirst: clamp(s.stats.thirst - cost * 1.2), energy: clamp(s.stats.energy - cost * 0.6) },
         });
         get().say(`Landed on ${dest.name}. ${dest.blurb}`, "info");
+        get().track({ voyages: 1 }, { reached: dest.id });
       },
+
+      track: (events, extra = {}) => {
+        const s = get();
+        const now = new Date();
+        const before = progressOf(s.tally, now);
+        const add = (c: Counts) => {
+          const out = { ...c };
+          for (const [k, v] of Object.entries(events) as [Counter, number][]) if (v) out[k] = (out[k] ?? 0) + v;
+          return out;
+        };
+        const t = s.tally;
+        const tally: Tally = {
+          life: add(t.life),
+          day: { key: dayKey(now), c: add(before.day) },
+          week: { key: weekKey(now), c: add(before.week) },
+          made: extra.made && !t.made.includes(extra.made) ? [...t.made, extra.made] : t.made,
+          reached: extra.reached !== undefined && !t.reached.includes(extra.reached) ? [...t.reached, extra.reached] : t.reached,
+          bestDay: Math.max(t.bestDay, s.day),
+          rescues: t.rescues + (extra.rescued ? 1 : 0),
+        };
+        set({ tally });
+        const after = progressOf(tally, now);
+        for (const task of TASKS) {
+          if (task.progress(before) < task.goal && task.progress(after) >= task.goal) {
+            get().say(`Task done: ${task.label}. Claim ${task.reward} devnet RLO in Tasks (T).`, "good");
+          }
+        }
+      },
+
+      setClaims: (c) => set((s) => ({ claims: { ...s.claims, ...c } })),
 
       grant: (item, qty, note) => {
         const s = get();
@@ -256,7 +338,9 @@ export const useGame = create<GameState>()(
     }),
     {
       name: "castaway-isles-save",
-      version: 1,
+      version: 2,
+      // Saves from before tasks existed get an empty tally.
+      migrate: (old) => ({ ...(old as object), tally: freshTally(), claims: {} }) as unknown as GameState,
       // Screen, open panel and an in-progress crossing are session state; the loading screen always runs first.
       partialize: ({ screen, panel, sailing, ...rest }) => {
         void screen;

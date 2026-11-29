@@ -3,7 +3,10 @@
 import { useEffect } from "react";
 import { DAY_SECONDS, ISLANDS, BOATS } from "@/game/data";
 import { useHud } from "@/game/hud";
-import { isNight, useGame, type Panel } from "@/game/store";
+import { isNight, progressOf, useGame, type Panel } from "@/game/store";
+import { TASKS, periodOf } from "@/game/tasks";
+import { claimKey } from "@/lib/useTasks";
+import { useWallet } from "@/lib/wallet/context";
 import { TouchControls } from "./TouchControls";
 import { Sprite } from "./ui";
 import { WalletChip } from "./WalletChip";
@@ -15,7 +18,7 @@ const STATS = [
   { key: "energy", label: "Energy", icon: "campfire_0", color: "var(--color-palm)" },
 ] as const;
 
-const KEYS: Record<string, Panel> = { i: "pack", tab: "pack", c: "craft", m: "chart" };
+const KEYS: Record<string, Panel> = { i: "pack", tab: "pack", c: "craft", m: "chart", t: "tasks" };
 
 export function Hud() {
   const stats = useGame((s) => s.stats);
@@ -27,6 +30,9 @@ export function Hud() {
   const panel = useGame((s) => s.panel);
   const setPanel = useGame((s) => s.setPanel);
   const sailing = useGame((s) => s.sailing);
+  const tally = useGame((s) => s.tally);
+  const claims = useGame((s) => s.claims);
+  const wallet = useWallet();
   const prompt = useHud((s) => s.prompt);
   const progress = useHud((s) => s.progress);
 
@@ -50,6 +56,9 @@ export function Hud() {
 
   const hour = Math.floor(((clock / DAY_SECONDS) * 24 + 6) % 24);
   const night = isNight(clock);
+
+  const p = progressOf(tally);
+  const ready = TASKS.filter((t) => t.progress(p) >= t.goal && !claims[claimKey(wallet.address, t.id, periodOf(t.kind))]).length;
 
   if (sailing) return null;
 
@@ -132,11 +141,17 @@ export function Hud() {
             ["pack", "Pack", "I", "item_rope"],
             ["craft", "Craft", "C", "item_stone_axe"],
             ["chart", "Chart", "M", "item_compass"],
+            ["tasks", "Tasks", "T", "coin"],
           ] as const
-        ).map(([p, label, key, icon]) => (
-          <button key={p} onClick={() => setPanel(p)} aria-pressed={panel === p} className={`board ${panel === p ? "board-sun" : "board-cloth"}`}>
+        ).map(([id, label, key, icon]) => (
+          <button key={id} onClick={() => setPanel(id)} aria-pressed={panel === id} className={`board ${panel === id ? "board-sun" : "board-cloth"} relative`}>
             <Sprite name={icon} size={20} />
             {label}
+            {id === "tasks" && ready > 0 && (
+              <span className="absolute -top-2 -right-2 min-w-5 border-2 border-ink bg-sunset px-1 text-center text-xs font-bold text-ink tabular-nums" aria-label={`${ready} rewards ready`}>
+                {ready}
+              </span>
+            )}
             <span className="text-xs opacity-60 pointer-coarse:hidden">{key}</span>
           </button>
         ))}
