@@ -290,13 +290,14 @@ export const useGame = create<GameState>()(
         const s = get();
         if (!s.sailing) return;
         const dest = ISLANDS[s.sailing.to];
-        const cost = Math.abs(dest.crossing - ISLANDS[s.sailing.from].crossing) + 6;
+        const compass = count(s.inventory, "compass") > 0;
+        const cost = (Math.abs(dest.crossing - ISLANDS[s.sailing.from].crossing) + 6) * (compass ? 0.5 : 1);
         set({
           island: dest.id,
           sailing: null,
           stats: { ...s.stats, hunger: clamp(s.stats.hunger - cost), thirst: clamp(s.stats.thirst - cost * 1.2), energy: clamp(s.stats.energy - cost * 0.6) },
         });
-        get().say(`Landed on ${dest.name}. ${dest.blurb}`, "info");
+        get().say(`Landed on ${dest.name}. ${dest.blurb}${compass ? " The compass kept the crossing short." : ""}`, "info");
         get().track({ voyages: 1 }, { reached: dest.id });
       },
 

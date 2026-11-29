@@ -8,6 +8,12 @@ export interface RloInfo {
   mint: string | null;
   treasury: string | null;
   balance: number | null;
+  /** The wallet's devnet SOL. */
+  sol: number | null;
+  /** Signature of this wallet's starter faucet claim, or null if it has not claimed. */
+  faucet: string | null;
+  /** Purchases left per shop item for this wallet. */
+  stock: Record<string, number> | null;
 }
 
 const b64 = {
@@ -15,7 +21,7 @@ const b64 = {
   fromBytes: (u: Uint8Array) => btoa(String.fromCharCode(...u)),
 };
 
-/** Balance, faucet and purchases for RLO (Solana devnet test token, no value). */
+/** Balances, the once-per-wallet starter faucet and purchases for RLO (Solana devnet test token, no value). */
 export function useRlo() {
   const wallet = useWallet();
   const [info, setInfo] = useState<RloInfo | null>(null);
@@ -41,9 +47,9 @@ export function useRlo() {
     try {
       const r = await fetch("/api/faucet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ owner: wallet.address }) });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "Faucet failed");
       await refresh();
-      return d as { signature: string; amount: number };
+      if (!r.ok) throw new Error(d.error ?? "Faucet failed");
+      return d as { signature: string; sol: number; rlo: number };
     } finally {
       setBusy(null);
     }

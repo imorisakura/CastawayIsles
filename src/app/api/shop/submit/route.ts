@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { VersionedTransaction } from "@solana/web3.js";
 import { SHOP } from "@/game/data";
-import { conn, getTreasury, hashMessage, json, readOrder, waitFor } from "@/lib/solana/server";
+import { PublicKey } from "@solana/web3.js";
+import { conn, getMint, getTreasury, hashMessage, json, readLedger, readOrder, stockLeft, waitFor } from "@/lib/solana/server";
 
 /**
  * Receives the player-signed purchase, checks it is exactly the transaction the server built
@@ -23,10 +24,13 @@ export async function POST(req: Request) {
   if (hashMessage(tx) !== order.msgHash) return json({ error: "The signed transaction does not match the order." }, 400);
   const signers = tx.message.staticAccountKeys.slice(0, tx.message.header.numRequiredSignatures).map((k) => k.toBase58());
   if (signers[0] !== treasury.publicKey.toBase58() || !signers.includes(order.owner)) return json({ error: "Unexpected signers." }, 400);
+  const item = SHOP.find((s) => s.id === order.shopId)!;
   try {
+    // Stock again, in case several orders were opened at once.
+    const mint = getMint();
+    if (mint && !stockLeft(await readLedger(new PublicKey(order.owner), mint), item)) return json({ error: "Out of stock for this wallet." }, 409);
     const signature = await conn.sendRawTransaction(tx.serialize());
     await waitFor(signature);
-    const item = SHOP.find((s) => s.id === order.shopId)!;
     return json({ ok: true, signature, shopId: item.id, item: item.item, qty: item.qty });
   } catch (e) {
     return json({ error: (e as Error).message }, 502);
