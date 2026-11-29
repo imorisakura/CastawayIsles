@@ -14,9 +14,23 @@ Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana
 | I / Tab | Pack |
 | C | Craft |
 | M | Sea chart (sail from the dock) |
+| T | Tasks and rewards |
 | Esc | Close panel |
 
 Progress: stone axe, then raft to Palm Atoll, sail and sailboat to Iron Reef, pickaxe for iron, outrigger to Beacon Isle, light the beacon. Watch food, water and energy. Nights are dark; campfires help.
+
+## Tasks and rewards
+
+Open Tasks with T. Every reward is paid in devnet RLO from the game pool.
+
+| Type | Resets | Examples |
+| --- | --- | --- |
+| Daily | 00:00 UTC | Gather 25 wood, eat or drink 6 times, craft 3 items, sleep by a campfire |
+| Weekly | Monday 00:00 UTC | Gather 300 materials, make 6 crossings, live 7 in-game days, build 5 campfires |
+| Once | never, once per wallet | First stone axe, first campfire, raft, first purchase, reach each island |
+| Survivor | never, once per wallet | Survive to day 3, 7, 15 and 30 in one run, get rescued |
+
+The task table lives in `src/game/tasks.ts`. The server pays the amount from its own copy of that table and works out the period from its own clock. Each payout carries the memo `castaway:task:<id>:<period>`; before paying, the server reads the memos on the player's RLO account, so the chain is the claim ledger and no database is needed. Progress is played in the browser, so rewards are devnet test rewards, not proof of play. Claims and the faucet are rate limited per connection.
 
 ## Run locally
 
@@ -30,7 +44,7 @@ The game plays without any wallet or token. The RLO shop needs the steps below.
 
 ## Deploy RLO on devnet
 
-1. Run the deploy script once. It creates a devnet treasury keypair in `.secrets/treasury.json` (gitignored) and prints its address.
+1. Put the pool wallet in `.secrets/treasury.json` (gitignored, JSON byte array), or run the deploy script once to create a new one. The script prints the pool address.
    ```bash
    node scripts/deploy-rlo.mjs
    ```
@@ -38,7 +52,7 @@ The game plays without any wallet or token. The RLO shop needs the steps below.
 3. Run the script again. It mints `RLO Devnet Test Coin` (Token-2022 with on-chain metadata, 6 decimals, 10,000,000 supply to the treasury) and writes `.secrets/rlo-mint.json`.
 4. Put the printed `NEXT_PUBLIC_RLO_MINT` into `.env.local` and Vercel.
 
-The treasury pays every transaction fee, sends 200 RLO from the in-game faucet (only when a player holds under 50 RLO) and receives shop payments.
+The treasury is the game pool. It pays every transaction fee, pays task rewards, sends 200 RLO from the in-game faucet (only when a player holds under 50 RLO) and receives shop payments.
 
 ## Environment
 
@@ -47,7 +61,7 @@ The treasury pays every transaction fee, sends 200 RLO from the in-game faucet (
 | `NEXT_PUBLIC_RLO_MINT` | public | RLO mint address |
 | `NEXT_PUBLIC_SOLANA_RPC_URL` | public, optional | Devnet RPC, defaults to `https://api.devnet.solana.com` |
 | `NEXT_PUBLIC_PRIVY_APP_ID` | public, optional | Enables Google and Solana wallet sign-in |
-| `TREASURY_SECRET_KEY` | **server only** | Devnet treasury secret (base58 or JSON array) |
+| `TREASURY_SECRET_KEY` | **server only** | Devnet pool wallet secret (base58 or JSON array) |
 | `ORDER_SIGNING_SECRET` | **server only**, optional | HMAC secret for shop orders |
 
 To copy the treasury secret into Vercel, run `node scripts/print-treasury-key.mjs` on your own machine and paste it straight into the Vercel dashboard. Never commit it or share it.

@@ -10,6 +10,7 @@ import { Connection, Keypair, PublicKey, TransactionMessage, VersionedTransactio
 import { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import bs58 from "bs58";
 import { RLO_DECIMALS } from "@/game/data";
+import { CLAIM_MEMO_RE } from "@/game/tasks";
 
 const RPC = process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.devnet.solana.com";
 export const conn = new Connection(RPC, "confirmed");
@@ -119,3 +120,33 @@ export function parseOwner(v: unknown) {
 }
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/**
+ * Claimed task rewards for a wallet, read back from the memos on its RLO account. Each payout
+ * carries `castaway:task:<id>:<period>`, so the chain itself is the claim ledger and the server
+ * keeps no database. Returns `${taskId}|${period}` -> signature.
+ */
+export async function claimedTasks(owner: PublicKey, mint: PublicKey) {
+  const out: Record<string, string> = {};
+  const sigs = await conn.getSignaturesForAddress(ata(owner, mint), { limit: 1000 }, "confirmed");
+  for (const s of sigs) {
+    if (s.err || !s.memo) continue;
+    const m = s.memo.match(CLAIM_MEMO_RE);
+    if (m) out[`${m[1]}|${m[2]}`] ??= s.signature;
+  }
+  return out;
+}
+
+/** Best-effort limiter for one server instance: `limit` hits per `windowMs` per key. */
+const hits = new Map<string, number[]>();
+export function rateLimited(key: string, limit: number, windowMs: number) {
+  const now = Date.now();
+  const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (list.length >= limit) return true;
+  list.push(now);
+  hits.set(key, list);
+  if (hits.size > 5000) hits.clear();
+  return false;
+}
+
+export const clientIp = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "local";

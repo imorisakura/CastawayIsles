@@ -11,6 +11,7 @@
 - Wallets: Privy (Google login with embedded Solana wallet, or an external Solana wallet) when `NEXT_PUBLIC_PRIVY_APP_ID` is set, otherwise the labeled in-browser devnet test wallet. No seed phrase UI.
 - `TREASURY_SECRET_KEY` and `ORDER_SIGNING_SECRET` are server only (`src/lib/solana/server.ts`). Never `NEXT_PUBLIC_`, never in client code, never printed in logs or chat. `.secrets/` is gitignored.
 - Shop flow: `/api/shop/order` builds a v0 transfer (buyer to treasury + memo, treasury pays fees, treasury partially signs, HMAC order token) and `/api/shop/submit` verifies the token, message hash and signers before sending. Confirmation polls `getSignatureStatuses` (no WebSockets).
+- Tasks (`src/game/tasks.ts`): daily (00:00 UTC), weekly (Monday 00:00 UTC), once and survivor, paid in devnet RLO from the pool by `/api/tasks/claim`. The server uses its own reward table and clock, never amounts from the client, and checks the `castaway:task:<id>:<period>` memos on the player's RLO account (the claim ledger) before paying. Progress counters live in the store's `tally`, which survives new games.
 - Game state lives in the Zustand store `src/game/store.ts` (persisted as `castaway-isles-save`); Phaser scenes in `src/game/scenes.ts` read and write it. Tuning numbers live in `src/game/data.ts`.
 - All UI text is English and `<html lang="en">`.
 - In this container Node needs `NODE_USE_ENV_PROXY=1` for outbound RPC, and npm needs `--legacy-peer-deps`.
@@ -20,5 +21,5 @@
 - `src/components` — title/loading screen, HUD, panels (pack, craft, chart, shop), end screen
 - `src/lib/solana` — config, server helpers, memo instruction
 - `src/lib/wallet` — wallet context, Privy and burner providers
-- `src/app/api` — `rlo` status, `faucet`, `shop/order`, `shop/submit` routes
+- `src/app/api` — `rlo` status, `faucet`, `shop/order`, `shop/submit`, `tasks`, `tasks/claim` routes
 - `scripts` — `deploy-rlo.mjs` (mint RLO on devnet), `print-treasury-key.mjs`
