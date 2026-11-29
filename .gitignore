@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Devnet keys and deploy output, never commit
+.secrets/
+!.env.example

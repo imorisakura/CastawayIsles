@@ -1,36 +1,63 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Castaway Isles
 
-## Getting Started
+A 2D pixel survival game. You wash up on Wreck Cay with nothing. Gather driftwood, fiber and stone, craft an axe and a raft, then sail island to island, upgrading to a sailboat and an outrigger, until you can light the beacon on Beacon Isle and get rescued.
 
-First, run the development server:
+Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana devnet**. RLO has no monetary value.
+
+## Play
+
+| Key | Action |
+| --- | --- |
+| WASD / arrows | Move |
+| E | Gather, drink, talk to Marlo, use the dock, rest at a campfire |
+| F | Build a campfire (needs a campfire kit) |
+| I / Tab | Pack |
+| C | Craft |
+| M | Sea chart (sail from the dock) |
+| Esc | Close panel |
+
+Progress: stone axe, then raft to Palm Atoll, sail and sailboat to Iron Reef, pickaxe for iron, outrigger to Beacon Isle, light the beacon. Watch food, water and energy. Nights are dark; campfires help.
+
+## Run locally
 
 ```bash
+npm install --legacy-peer-deps
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The game plays without any wallet or token. The RLO shop needs the steps below.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy RLO on devnet
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Run the deploy script once. It creates a devnet treasury keypair in `.secrets/treasury.json` (gitignored) and prints its address.
+   ```bash
+   node scripts/deploy-rlo.mjs
+   ```
+2. Fund that address with devnet SOL at https://faucet.solana.com (the public RPC airdrop is often closed).
+3. Run the script again. It mints `RLO Devnet Test Coin` (Token-2022 with on-chain metadata, 6 decimals, 10,000,000 supply to the treasury) and writes `.secrets/rlo-mint.json`.
+4. Put the printed `NEXT_PUBLIC_RLO_MINT` into `.env.local` and Vercel.
 
-## Learn More
+The treasury pays every transaction fee, sends 200 RLO from the in-game faucet (only when a player holds under 50 RLO) and receives shop payments.
 
-To learn more about Next.js, take a look at the following resources:
+## Environment
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_RLO_MINT` | public | RLO mint address |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | public, optional | Devnet RPC, defaults to `https://api.devnet.solana.com` |
+| `NEXT_PUBLIC_PRIVY_APP_ID` | public, optional | Enables Google and Solana wallet sign-in |
+| `TREASURY_SECRET_KEY` | **server only** | Devnet treasury secret (base58 or JSON array) |
+| `ORDER_SIGNING_SECRET` | **server only**, optional | HMAC secret for shop orders |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+To copy the treasury secret into Vercel, run `node scripts/print-treasury-key.mjs` on your own machine and paste it straight into the Vercel dashboard. Never commit it or share it.
 
-## Deploy on Vercel
+## Privy setup
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+In the Privy dashboard: enable **Google** and **Wallet** login, set wallet chain to **Solana**, turn on embedded Solana wallets for users without a wallet, and add your local and Vercel URLs to allowed origins.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Without `NEXT_PUBLIC_PRIVY_APP_ID` the game falls back to a devnet test wallet kept in this browser, clearly labeled as such.
+
+## Stack
+
+Next.js 16, React 19, Phaser 3, Zustand, Tailwind 4, `@solana/web3.js`, `@solana/spl-token` (Token-2022), Privy. All art is procedural pixel art drawn from code.

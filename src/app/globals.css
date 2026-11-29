@@ -1,26 +1,127 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Tokens: the 16-colour island palette from DESIGN.md and src/game/art.ts. */
+@theme {
+  --color-deep: #14365a;
+  --color-shallow: #2a74a8;
+  --color-foam: #bfe6f2;
+  --color-sand: #e8cf8f;
+  --color-sand-dry: #c9a965;
+  --color-palm: #5c9e3a;
+  --color-jungle: #2f6b35;
+  --color-bark: #6b4428;
+  --color-drift: #a5794a;
+  --color-rope: #d8b46a;
+  --color-cloth: #efe6cf;
+  --color-rock: #7d7f86;
+  --color-iron: #4b5563;
+  --color-sunset: #f08a3c;
+  --color-coral: #e0565b;
+  --color-ink: #151a24;
+
+  --font-pixel: "Pixelify Sans Variable", ui-monospace, monospace;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  height: 100%;
+  background: var(--color-deep);
+  color: var(--color-cloth);
+  font-family: var(--font-pixel);
+  -webkit-font-smoothing: none;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: none;
+}
+
+canvas {
+  image-rendering: pixelated;
+}
+
+/* Driftwood plank panel with rope lashing at the corners and a hard pixel shadow. */
+.plank {
+  position: relative;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 22px, rgba(107, 68, 40, 0.55) 22px 24px),
+    var(--color-drift);
+  border: 3px solid var(--color-bark);
+  box-shadow: 4px 4px 0 var(--color-ink);
+  color: var(--color-ink);
+}
+.plank::before,
+.plank::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  width: 14px;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, var(--color-rope) 0 3px, var(--color-bark) 3px 4px);
+  border: 2px solid var(--color-bark);
+}
+.plank::before {
+  left: 14px;
+}
+.plank::after {
+  right: 14px;
+}
+
+/* Sailcloth card inside a plank: where text is read. */
+.cloth {
+  background: var(--color-cloth);
+  border: 2px solid var(--color-bark);
+  color: var(--color-ink);
+}
+
+/* Painted board buttons. */
+.board {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 3px solid var(--color-ink);
+  box-shadow: 3px 3px 0 var(--color-ink);
+  font-weight: 600;
+  transition-property: transform, box-shadow, background-color;
+  transition-duration: 80ms;
+}
+.board:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--color-ink);
+}
+.board:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.board-sun {
+  background: var(--color-sunset);
+  color: var(--color-ink);
+}
+.board-sun:hover:not(:disabled) {
+  background: #f6a15c;
+}
+.board-sea {
+  background: var(--color-shallow);
+  color: var(--color-cloth);
+}
+.board-sea:hover:not(:disabled) {
+  background: #3584ba;
+}
+.board-cloth {
+  background: var(--color-cloth);
+  color: var(--color-ink);
+}
+.board-cloth:hover:not(:disabled) {
+  background: #fff6df;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-sunset);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board {
+    transition: none;
+  }
 }
