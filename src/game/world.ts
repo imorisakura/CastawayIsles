@@ -2,8 +2,8 @@ import { makeNoise, rng } from "./gfx/core";
 import { ISLANDS, type IslandDef, type NodeKind } from "./data";
 
 export const TILE = 16;
-export const MAP_W = 46;
-export const MAP_H = 34;
+export const MAP_W = 84;
+export const MAP_H = 62;
 
 export enum T {
   Deep = 0,
@@ -34,6 +34,12 @@ export interface Island {
   beach: { x: number; y: number }[];
   /** Shallow tiles next to the beach, where fish swim. */
   shallows: { x: number; y: number }[];
+  /** The hut: base centre tile. It covers x-1..x+1, y-1..y; the door is at (x, y+1). */
+  hut: { x: number; y: number };
+  /** Worn dirt paths, as tile-space polylines. */
+  paths: { x: number; y: number }[][];
+  /** Undergrowth the player walks through, in pixels. */
+  decor: { kind: "fern" | "tallgrass" | "beachgrass" | "pebbles"; x: number; y: number }[];
 }
 
 /**
@@ -49,8 +55,9 @@ export function heightField(def: IslandDef) {
     const dx = (x - cx) / (MAP_W * 0.42);
     const dy = (y - cy) / (MAP_H * 0.4);
     const d = Math.sqrt(dx * dx + dy * dy);
-    const n = noise(x / 6, y / 6) * 0.55 + noise(x / 2.5, y / 2.5) * 0.2;
-    let h = 1.05 - d + (n - 0.38) * 0.7;
+    // Three octaves: bays and headlands, coves, then a ragged edge.
+    const n = noise(x / 11, y / 11) * 0.5 + noise(x / 5, y / 5) * 0.3 + noise(x / 2.2, y / 2.2) * 0.12;
+    let h = 1.05 - d + (n - 0.46) * 0.8;
     // Fade to deep water near the map edge.
     const edge = Math.min(x - 1, y - 1, MAP_W - 2 - x, MAP_H - 2 - y);
     if (edge < 6) h -= ((6 - edge) / 6) ** 2 * 0.45;
@@ -129,6 +136,26 @@ function generate(def: IslandDef): Island {
 
   const nearWater = (x: number, y: number) =>
     [tiles[y - 1]?.[x], tiles[y + 1]?.[x], tiles[y]?.[x - 1], tiles[y]?.[x + 1]].some((t) => t === T.Shallow || t === T.Deep);
+  const dry = (t: T | undefined) => t === T.Sand || t === T.Grass;
+
+  // The hut: on dry open ground a short walk inland from where you land.
+  let hut = { x: spawn.x + 3, y: spawn.y - 3 };
+  let bestHut = 1e9;
+  for (let y = 4; y < MAP_H - 4; y++) {
+    for (let x = 4; x < MAP_W - 4; x++) {
+      const d = Math.hypot(x - spawn.x, y - spawn.y);
+      if (d < 4 || d > 12) continue;
+      let ok = true;
+      for (let oy = -2; oy <= 2 && ok; oy++) for (let ox = -2; ox <= 2 && ok; ox++) ok = dry(tiles[y + oy]?.[x + ox]) && !nearWater(x + ox, y + oy) && !taken.has(key(x + ox, y + oy));
+      if (!ok) continue;
+      const score = Math.abs(d - 6) + (tiles[y][x] === T.Grass ? 0 : 1.5) + r() * 0.5;
+      if (score < bestHut) {
+        bestHut = score;
+        hut = { x, y };
+      }
+    }
+  }
+  for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) taken.add(key(hut.x + ox, hut.y + oy));
 
   const wants: Record<NodeKind, (t: T, x: number, y: number) => boolean> = {
     palm: (t, x, y) => (t === T.Grass || t === T.Sand) && !nearWater(x, y),
@@ -183,7 +210,29 @@ function generate(def: IslandDef): Island {
   }
   reserve(dig.x, dig.y);
 
-  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows };
+  // Worn paths: dock to hut door, and on to the nearest spring.
+  const paths: Island["paths"] = [[{ x: spawn.x, y: spawn.y + 1 }, { x: spawn.x, y: spawn.y - 1 }, { x: hut.x, y: hut.y + 1 }]];
+  const springs = nodes.filter((n) => n.kind === "spring").sort((a, b) => Math.hypot(a.x - hut.x, a.y - hut.y) - Math.hypot(b.x - hut.x, b.y - hut.y));
+  if (springs[0]) paths.push([{ x: hut.x, y: hut.y + 1 }, { x: (hut.x + springs[0].x) / 2 + (r() - 0.5) * 4, y: (hut.y + springs[0].y) / 2 }, { x: springs[0].x, y: springs[0].y + 1 }]);
+
+  // Undergrowth, kept off nodes, the hut and the paths' ends.
+  const decor: Island["decor"] = [];
+  for (let k = 0; k < 1400 && decor.length < 260; k++) {
+    const x = 3 + Math.floor(r() * (MAP_W - 6));
+    const y = 3 + Math.floor(r() * (MAP_H - 6));
+    if (taken.has(key(x, y))) continue;
+    const t = tiles[y][x];
+    const px = x * TILE + 2 + Math.floor(r() * 12);
+    const py = y * TILE + 4 + Math.floor(r() * 10);
+    if (t === T.Jungle) decor.push({ kind: r() < 0.6 ? "fern" : "tallgrass", x: px, y: py });
+    else if (t === T.Grass) decor.push({ kind: r() < 0.65 ? "tallgrass" : r() < 0.5 ? "fern" : "pebbles", x: px, y: py });
+    else if (t === T.Sand && !nearWater(x, y)) decor.push({ kind: r() < 0.7 ? "beachgrass" : "pebbles", x: px, y: py });
+  }
+
+  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor };
 }
+
+/** Tiles the hut stands on (solid). */
+export const hutTiles = (h: { x: number; y: number }) => [-1, 0, 1].flatMap((ox) => [-1, 0].map((oy) => `${h.x + ox},${h.y + oy}`));
 
 export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock;

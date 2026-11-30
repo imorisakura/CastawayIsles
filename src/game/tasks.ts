@@ -39,7 +39,7 @@ export const TASKS: TaskDef[] = [
   { id: "d_meals", kind: "daily", label: "Well fed", desc: "Eat or drink 6 times.", icon: "item_coconut", reward: 8, goal: 6, progress: (p) => n(p.day, "meals") },
   { id: "d_craft", kind: "daily", label: "Handiwork", desc: "Craft 3 items.", icon: "item_stone_axe", reward: 10, goal: 3, progress: (p) => n(p.day, "crafted") },
   { id: "d_fish", kind: "daily", label: "Catch of the day", desc: "Spear 3 fish.", icon: "item_raw_fish", reward: 10, goal: 3, progress: (p) => n(p.day, "fish") },
-  { id: "d_night", kind: "daily", label: "Safe night", desc: "Sleep by a campfire.", icon: "campfire_0", reward: 12, goal: 1, progress: (p) => n(p.day, "nights") },
+  { id: "d_night", kind: "daily", label: "Safe night", desc: "Sleep by a campfire or in a hut.", icon: "campfire_0", reward: 12, goal: 1, progress: (p) => n(p.day, "nights") },
 
   // Weekly
   { id: "w_gather", kind: "weekly", label: "Stockpile", desc: "Gather 300 materials of any kind.", icon: "item_stone", reward: 50, goal: 300, progress: (p) => n(p.week, "gathered") },

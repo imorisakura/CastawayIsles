@@ -12,7 +12,7 @@ Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana
 | Key | Action |
 | --- | --- |
 | WASD / arrows | Move |
-| E / Space | Gather, drink, strike a crab, spear a fish, dig, talk to Marlo, use the dock, rest at a campfire |
+| E / Space | Gather, drink, strike a crab, spear a fish, dig, talk to Marlo, use the dock, rest at a campfire or in the hut |
 | F | Build a campfire (needs a campfire kit) |
 | I / Tab | Pack |
 | C | Craft |
@@ -29,7 +29,9 @@ What tries to stop you (Normal difficulty):
 - **Hunger, water and energy** drain all the time. Raw fish and crab meat can make you sick (40% and 35%); cook them beside a campfire.
 - **Crabs** wander the beaches. By day they only fight back; after dark they hunt. Strike them (a spear or an axe hits twice as hard) for crab meat.
 - **Weather** is rolled each dawn: rain halves thirst but tires you, storms keep every boat in harbour and wash two crates ashore when they pass.
-- **Nights** are dark. Campfires, the lit beacon and Marlo's lantern push the dark back.
+- **Nights** are dark. Campfires, the lit beacon, hut windows and Marlo's lantern push the dark back.
+
+Every island has a **hut** a short walk from the dock, joined to the spring by a worn path. In the evening or at night, sleep there until dawn (energy full, health +30); by day, nap for two hours (energy +45).
 
 Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
 

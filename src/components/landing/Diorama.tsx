@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getArt, islandArt, prepareArt } from "@/game/art";
+import { getArt, loadIsland, prepareArt } from "@/game/art";
+import { SHADOW_GAP } from "@/game/gfx/sprites";
 import { WATER_FRAMES } from "@/game/gfx/terrain";
 import { TILE, getIsland } from "@/game/world";
 
@@ -22,7 +23,8 @@ export function Diorama({ className = "" }: { className?: string }) {
       if (!alive || !ref.current) return;
       const canvas = ref.current;
       const g = canvas.getContext("2d")!;
-      const art = islandArt(0);
+      const art = await loadIsland(0);
+      if (!alive) return;
       const isl = getIsland(0);
       const d = isl.dockEnd;
       const variant = (id: string, n: number) => {
@@ -69,35 +71,56 @@ export function Diorama({ className = "" }: { className?: string }) {
       const draw = (ms: number) => {
         const t = reduced ? 0 : ms / 1000;
         // Camera drifts along the southern beach around the dock.
-        const cx = Math.max(0, Math.min(W - vw, d.x * TILE - vw / 2 + Math.sin(t * 0.045) * Math.min(180, (W - vw) / 2)));
-        const cy = Math.max(0, Math.min(H - vh, d.y * TILE - vh * 0.62 + Math.sin(t * 0.07) * 10));
+        // Frame the hut and the landing beach, a little right of centre (the hero text sits left).
+        const fx = (isl.hut.x * TILE + isl.spawn.x * TILE) / 2;
+        const fy = (isl.hut.y * TILE + isl.spawn.y * TILE) / 2;
+        const cx = Math.max(0, Math.min(W - vw, fx - vw * (vw > 300 ? 0.62 : 0.5) + Math.sin(t * 0.045) * 60));
+        const cy = Math.max(0, Math.min(H - vh, fy - vh * 0.5 + Math.sin(t * 0.07) * 8));
         g.save();
         g.translate(-Math.round(cx), -Math.round(cy));
         g.drawImage(art.ground, 0, 0);
         g.drawImage(art.frames[Math.floor(t / 0.15) % WATER_FRAMES], 0, 0);
-        // Shadows, then props sorted by depth.
-        for (const p of props) if (p.n.kind !== "driftwood" && p.n.kind !== "spring") img(p.n.kind === "palm" ? "shadow_26" : "shadow_18", p.x + 2, p.y + 3, 0.25);
+        // Cast shadows, then everything sorted by depth.
+        const shadowOf = (key: string, x: number, y: number) => {
+          const sh = getArt(`${key}_sh`);
+          const c = getArt(key);
+          if (!sh || !c) return;
+          g.globalAlpha = 0.24;
+          g.drawImage(sh, Math.round(x - c.width / 2), Math.round(y - (SHADOW_GAP[key] ?? 0) - 1));
+          g.globalAlpha = 1;
+        };
+        const keyOf = (p: (typeof props)[number]) =>
+          p.n.kind === "palm"
+            ? `palm_${p.v}_${Math.floor(t / 0.42 + p.x) % 3}`
+            : p.n.kind === "bush"
+              ? `bush_${p.v}`
+              : p.n.kind === "rock"
+                ? `rock_${p.v}`
+                : p.n.kind === "driftwood"
+                  ? `driftwood_${p.v % 2}`
+                  : p.n.kind === "spring"
+                    ? `spring_${Math.floor(t / 0.5) % 2}`
+                    : p.n.kind;
+        const hx = isl.hut.x * TILE + 8;
+        const hy = isl.hut.y * TILE + 16;
+        const dusk = Math.sin(t * 0.02) > 0.6;
+        for (const p of props) shadowOf(keyOf(p), p.x, p.y);
+        shadowOf("hut", hx, hy);
         img("sailboat", d.x * TILE + 2 - 18, d.y * TILE + 22 + Math.sin(t * 2) * 0.8);
         img(`trader_${Math.floor(t / 0.7) % 2}`, d.x * TILE + 40, d.y * TILE + 26 + Math.sin(t * 1.6 + 1) * 0.8);
         const actors = [
           ...props.map((p) => ({
             y: p.y,
             draw: () => {
-              const key =
-                p.n.kind === "palm"
-                  ? `palm_${p.v}_${Math.floor(t / 0.42 + p.x) % 3}`
-                  : p.n.kind === "bush"
-                    ? `bush_${p.v}`
-                    : p.n.kind === "rock"
-                      ? `rock_${p.v}`
-                      : p.n.kind === "driftwood"
-                        ? `driftwood_${p.v % 2}`
-                        : p.n.kind === "spring"
-                          ? `spring_${Math.floor(t / 0.5) % 2}`
-                          : p.n.kind;
-              img(key, p.x, p.y);
+              img(keyOf(p), p.x, p.y);
             },
           })),
+          { y: hy, draw: () => img(dusk ? "hut_lit" : "hut", hx, hy) },
+          ...isl.decor.map((d) => {
+            const v = Math.abs(Math.floor(Math.sin(d.x * 12.9898 + d.y * 78.233) * 43758) % 3);
+            const key = d.kind === "fern" ? `fern_${v}` : d.kind === "pebbles" ? `pebbles_${v}` : `${d.kind}_${v}_${Math.floor(t / 0.65 + (d.x % 7) / 3) % 2}`;
+            return { y: d.y - 2, draw: () => img(key, d.x, d.y) };
+          }),
           ...crabs.map((c) => {
             const x = c.x + Math.sin(t * 0.6 + c.ph) * 14;
             return { y: c.y, draw: () => (img("shadow_12", x + 1, c.y + 2, 0.25), img(`crab_${Math.floor(t * 6) % 2}`, x, c.y)) };

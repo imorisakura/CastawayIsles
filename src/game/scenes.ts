@@ -1,11 +1,12 @@
 import * as Phaser from "phaser";
-import { artKeys, getArt, islandArt, islandThumb } from "./art";
+import { artKeys, getArt, islandArt, islandIsReady, islandThumb, loadIsland } from "./art";
 import { CRAB, DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
 import { COL, hash } from "./gfx/core";
-import { WATER_FRAMES, paintSeaTile } from "./gfx/terrain";
+import { WATER_FRAMES, paintClouds, paintSeaTile } from "./gfx/terrain";
+import { SHADOW_GAP } from "./gfx/sprites";
 import { useHud } from "./hud";
 import { count, isNight, useGame } from "./store";
-import { MAP_H, MAP_W, T, TILE, getIsland, walkable, type WorldNode } from "./world";
+import { MAP_H, MAP_W, T, TILE, getIsland, hutTiles, walkable, type WorldNode } from "./world";
 
 const SPEED = 62;
 const BOAT_KEYS = ["", "raft", "sailboat", "outrigger"];
@@ -41,7 +42,8 @@ type Target =
   | { kind: "fire" }
   | { kind: "crab"; crab: Crab }
   | { kind: "fish"; fish: Fish }
-  | { kind: "dig" };
+  | { kind: "dig" }
+  | { kind: "hut" };
 
 interface Crab {
   spr: Phaser.GameObjects.Sprite;
@@ -92,19 +94,38 @@ export class IslandScene extends Phaser.Scene {
   private attackCd = 0;
   private islandId = -1;
   private unsub?: () => void;
+  private ready = false;
+  private shadows = new Map<string, Phaser.GameObjects.Image>();
+  private decor: { img: Phaser.GameObjects.Image; kind: string; v: number; phase: number }[] = [];
+  private hutSpr!: Phaser.GameObjects.Image;
+  private grade!: Phaser.GameObjects.Rectangle;
+  private clouds!: Phaser.GameObjects.TileSprite;
 
   constructor() {
     super("island");
   }
 
   create() {
+    this.ready = false;
     registerArt(this);
     const g = useGame.getState();
     this.islandId = g.island;
+    // Bigger islands are painted in the background; show a note until this one is ready.
+    if (!islandIsReady(g.island)) {
+      const cam = this.cameras.main;
+      cam.setZoom(1).setBackgroundColor(COL.abyss);
+      this.add
+        .text(cam.width / 2, cam.height / 2, `Charting ${ISLANDS[g.island].name}…`, { fontFamily: FONT, fontSize: "20px", color: COL.flowerW })
+        .setOrigin(0.5);
+      loadIsland(g.island).then(() => this.scene.isActive() && this.scene.restart());
+      return;
+    }
     const island = getIsland(g.island);
     const W = MAP_W * TILE;
     const H = MAP_H * TILE;
     this.nodeSprites.clear();
+    this.shadows.clear();
+    this.decor = [];
     this.palms = [];
     this.solid.clear();
     this.fires = [];
@@ -122,6 +143,21 @@ export class IslandScene extends Phaser.Scene {
     }
     this.add.image(0, 0, gk).setOrigin(0).setDepth(0);
     this.water = this.add.image(0, 0, `water_${g.island}_0`).setOrigin(0).setDepth(1);
+
+    // The hut, a short walk from the dock.
+    const hx = island.hut.x * TILE + 8;
+    const hy = island.hut.y * TILE + 16;
+    this.addShadow("hut", "hut", hx, hy);
+    this.hutSpr = this.add.image(hx, hy, "hut").setOrigin(0.5, 1).setDepth(100 + hy);
+    for (const t of hutTiles(island.hut)) this.solid.add(t);
+
+    // Undergrowth the player walks through.
+    for (const d of island.decor) {
+      const v = Math.floor(hash(d.x, d.y, 5) * 3);
+      const key = d.kind === "fern" ? `fern_${v}` : d.kind === "pebbles" ? `pebbles_${v}` : `${d.kind}_${v}_0`;
+      const img = this.add.image(d.x, d.y, key).setOrigin(0.5, 1).setDepth(100 + d.y - 2);
+      if (d.kind === "tallgrass" || d.kind === "beachgrass") this.decor.push({ img, kind: d.kind, v, phase: hash(d.x, d.y, 8) * 2 });
+    }
 
     // Resource nodes, the beacon, and crates the last storm washed up.
     const washed = g.washed.filter((w) => w.island === g.island).map((w) => ({ id: w.id, kind: "crate" as const, x: w.x, y: w.y }));
@@ -184,6 +220,9 @@ export class IslandScene extends Phaser.Scene {
     }).setDepth(9300);
 
     // Night: a dark layer with light cut out around fires, the beacon and the player.
+    if (!this.textures.exists("clouds")) this.textures.addCanvas("clouds", paintClouds());
+    this.clouds = this.add.tileSprite(0, 0, W, H, "clouds").setOrigin(0).setDepth(9560).setTileScale(2).setAlpha(0.1);
+    this.grade = this.add.rectangle(0, 0, W, H, 0xffffff, 1).setOrigin(0).setDepth(9570).setBlendMode(Phaser.BlendModes.MULTIPLY);
     this.dusk = this.add.rectangle(0, 0, W, H, hex(COL.sunset), 1).setOrigin(0).setDepth(9590).setAlpha(0);
     this.dark = this.add.renderTexture(0, 0, W, H).setOrigin(0).setDepth(9600);
 
@@ -235,6 +274,7 @@ export class IslandScene extends Phaser.Scene {
       if (s.sailing && !prev.sailing) this.scene.start("sail");
       if (s.island !== this.islandId && !s.sailing) this.scene.restart();
     });
+    this.ready = true;
     this.events.once("shutdown", () => {
       this.unsub?.();
       this.scale.off("resize", this.onResize, this);
@@ -288,13 +328,14 @@ export class IslandScene extends Phaser.Scene {
     const x = n.x * TILE + 8;
     const y = n.y * TILE + 15;
     const tex = this.nodeTexture(n, gone);
-    const shadowW = n.kind === "palm" ? 26 : n.kind === "beacon" ? 26 : n.kind === "driftwood" || n.kind === "spring" ? 0 : 18;
-    if (shadowW) this.add.image(x + 2, y - 1, `shadow_${shadowW}`).setAlpha(0.25).setDepth(2);
-    if (n.kind === "palm") this.add.image(x + 12, y - 4, "shadow_26").setAlpha(0.16).setDepth(2).setScale(1.1, 1.4);
+    this.addShadow(n.id, tex, x, y);
     const spr = n.kind === "spring" ? this.add.sprite(x, y + 1, tex).play("spring") : this.add.image(x, y, tex);
     spr.setOrigin(0.5, 1).setDepth(100 + y);
     const hiddenWhenGone = n.kind === "rock" || n.kind === "ore" || n.kind === "driftwood";
-    if (gone && hiddenWhenGone) spr.setVisible(false);
+    if (gone && hiddenWhenGone) {
+      spr.setVisible(false);
+      this.shadows.get(n.id)?.setVisible(false);
+    }
     this.nodeSprites.set(n.id, spr);
     if (n.kind === "palm" && spr instanceof Phaser.GameObjects.Image) this.palms.push({ img: spr, v: this.variant(n.id, 3), phase: hash(n.x, n.y) * 3, node: n });
     if (n.kind === "beacon") {
@@ -302,6 +343,24 @@ export class IslandScene extends Phaser.Scene {
       if (useGame.getState().beaconLit) this.lightBeacon();
     }
     if (n.kind !== "driftwood" && n.kind !== "spring" && !(gone && hiddenWhenGone)) this.solid.add(`${n.x},${n.y}`);
+  }
+
+  /** A cast shadow (sprite silhouette projected to the lower right) under a sprite's base. */
+  private addShadow(id: string, tex: string, x: number, baseY: number) {
+    if (!this.textures.exists(`${tex}_sh`)) return;
+    const w = getArt(tex)!.width;
+    const img = this.add.image(x - w / 2, baseY - (SHADOW_GAP[tex] ?? 0) - 1, `${tex}_sh`).setOrigin(0, 0).setAlpha(0.24).setDepth(2);
+    this.shadows.get(id)?.destroy();
+    this.shadows.set(id, img);
+  }
+
+  /** Swaps a node's texture and keeps its shadow in step. */
+  private retexture(n: WorldNode, spr: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite, key: string) {
+    if (spr.texture.key === key) return;
+    (spr as Phaser.GameObjects.Image).setTexture(key);
+    const sh = this.shadows.get(n.id);
+    if (sh && this.textures.exists(`${key}_sh`)) sh.setTexture(`${key}_sh`).setPosition(spr.x - getArt(key)!.width / 2, spr.y - (SHADOW_GAP[key] ?? 0) - 1);
+    else if (sh && !this.textures.exists(`${key}_sh`)) sh.setVisible(false);
   }
 
   private lightBeacon() {
@@ -518,6 +577,7 @@ export class IslandScene extends Phaser.Scene {
     for (const fish of this.fish) {
       if (fish.spr.visible && Math.hypot(fish.spr.x - far.x, fish.spr.y - far.y) < 18) return { kind: "fish", fish };
     }
+    if (Math.hypot(island.hut.x * TILE + 8 - this.player.x, (island.hut.y + 1) * TILE + 6 - this.player.y) < 13) return { kind: "hut" };
     const d = island.dockEnd;
     const px = this.player.x;
     const py = this.player.y - 4;
@@ -544,6 +604,8 @@ export class IslandScene extends Phaser.Scene {
         return has("fishing_spear") ? "E: Spear the fish" : "Fish: needs a fishing spear";
       case "dig":
         return has("shovel") ? "E: Dig up what is buried here" : "Something is buried here: needs a shovel";
+      case "hut":
+        return g.clock > DAY_SECONDS * 0.6 || g.clock < DAY_SECONDS * 0.06 ? "E: Sleep in the hut until dawn" : "E: Nap in the hut (2 hours)";
     }
     const n = t.node;
     if (n.kind === "beacon") return g.beaconLit ? "The beacon is lit" : "E: Light the beacon (10 wood, 2 sailcloth)";
@@ -563,6 +625,8 @@ export class IslandScene extends Phaser.Scene {
         return g.setPanel("shop");
       case "fire":
         return g.rest();
+      case "hut":
+        return g.sleepHut();
       case "crab":
         return this.strike(t.crab);
       case "fish":
@@ -651,9 +715,10 @@ export class IslandScene extends Phaser.Scene {
     if (kind === "palm") this.burst("chip_wood", x, y, 5);
     if (NODES[kind].drink) return;
     const spr = this.nodeSprites.get(n.id)!;
-    if (kind === "palm" || kind === "bush" || kind === "crate") (spr as Phaser.GameObjects.Image).setTexture(this.nodeTexture(n, true));
+    if (kind === "palm" || kind === "bush" || kind === "crate") this.retexture(n, spr, this.nodeTexture(n, true));
     else {
       spr.setVisible(false);
+      this.shadows.get(n.id)?.setVisible(false);
       this.solid.delete(`${n.x},${n.y}`);
     }
   }
@@ -661,6 +726,7 @@ export class IslandScene extends Phaser.Scene {
   /* ----------------------------------------------------------------- frame */
 
   update(_: number, deltaMs: number) {
+    if (!this.ready) return;
     // Real elapsed time (Phaser smooths delta toward 60 fps, which slows the game on slow devices).
     const dt = Math.min(0.25, (this.game.loop.rawDelta || deltaMs) / 1000);
     const g = useGame.getState();
@@ -679,9 +745,12 @@ export class IslandScene extends Phaser.Scene {
     const sway = this.time.now / (storm ? 140 : 420);
     for (const p of this.palms) {
       if (p.img.texture.key === "palm_stump") continue;
-      const f = Math.floor(sway + p.phase) % 3;
-      const key = `palm_${p.v}_${f}`;
-      if (p.img.texture.key !== key) p.img.setTexture(key);
+      this.retexture(p.node, p.img, `palm_${p.v}_${Math.floor(sway + p.phase) % 3}`);
+    }
+    const gust = this.time.now / (storm ? 180 : 650);
+    for (const d of this.decor) {
+      const key = `${d.kind}_${d.v}_${Math.floor(gust + d.phase) % 2}`;
+      if (d.img.texture.key !== key) d.img.setTexture(key);
     }
 
     // Light: dusk tint, then darkness with pools of light.
@@ -690,6 +759,33 @@ export class IslandScene extends Phaser.Scene {
     darkness = Math.min(0.8, darkness + (storm ? 0.3 : wet ? 0.14 : 0));
     const duskA = c > 0.55 && c < 0.74 ? Math.sin(((c - 0.55) / 0.19) * Math.PI) * 0.16 : c < 0.08 ? (1 - c / 0.08) * 0.1 : 0;
     this.dusk.setAlpha(duskA);
+    // Colour of the light through the day: warm morning, white noon, golden evening.
+    const keys: [number, number[]][] = [
+      [0, [150, 160, 210]],
+      [0.08, [255, 214, 176]],
+      [0.2, [255, 244, 228]],
+      [0.32, [255, 255, 255]],
+      [0.5, [255, 252, 244]],
+      [0.6, [255, 226, 190]],
+      [0.68, [255, 190, 150]],
+      [0.76, [190, 170, 214]],
+      [1, [150, 160, 210]],
+    ];
+    let ki = 0;
+    while (ki < keys.length - 2 && c > keys[ki + 1][0]) ki++;
+    const [c0, a0] = keys[ki];
+    const [c1, a1] = keys[ki + 1];
+    const u = Math.min(1, Math.max(0, (c - c0) / (c1 - c0)));
+    const tint = a0.map((v, j) => Math.round(v + (a1[j] - v) * u));
+    const grey = storm ? 0.82 : wet ? 0.92 : 1;
+    this.grade.setFillStyle(Phaser.Display.Color.GetColor(tint[0] * grey, tint[1] * grey, tint[2] * grey));
+    // Cloud shadows drift with the wind by day.
+    this.clouds.tilePositionX += dt * (storm ? 14 : 4);
+    this.clouds.tilePositionY += dt * (storm ? 5 : 1.5);
+    this.clouds.setAlpha((storm ? 0.22 : wet ? 0.16 : 0.1) * (1 - Math.min(1, darkness / 0.4)));
+    const lamp = darkness > 0.2;
+    const hutKey = lamp ? "hut_lit" : "hut";
+    if (this.hutSpr.texture.key !== hutKey) this.hutSpr.setTexture(hutKey);
     if (darkness > 0.01 || this.dark.visible) this.dark.clear();
     this.dark.setVisible(darkness > 0.01);
     if (darkness > 0.01) {
@@ -698,6 +794,8 @@ export class IslandScene extends Phaser.Scene {
       for (const f of this.fires) this.dark.erase("light_80", f.x - 80 * flick, f.y - 80 * flick);
       if (g.beaconLit && this.beacon) this.dark.erase("light_80", this.beacon.node.x * TILE + 8 - 80, this.beacon.node.y * TILE - 30 - 80);
       this.dark.erase("light_24", this.player.x - 24, this.player.y - 34);
+      const isl = getIsland(this.islandId);
+      this.dark.erase("light_48", isl.hut.x * TILE + 21 - 48, isl.hut.y * TILE - 5 - 48);
       const d = getIsland(this.islandId).dockEnd;
       this.dark.erase("light_24", d.x * TILE + 58 - 24, d.y * TILE + 2 - 24);
     }
@@ -752,10 +850,11 @@ export class IslandScene extends Phaser.Scene {
       if (!spr) continue;
       const want = this.nodeTexture(n, gone);
       if (!gone && (!spr.visible || (spr.texture.key !== want && n.kind !== "palm" && n.kind !== "spring"))) {
-        if (spr instanceof Phaser.GameObjects.Image) spr.setTexture(want);
+        if (spr instanceof Phaser.GameObjects.Image) this.retexture(n, spr, want);
         spr.setVisible(true);
+        this.shadows.get(n.id)?.setVisible(true);
         if (n.kind !== "driftwood" && n.kind !== "spring") this.solid.add(`${n.x},${n.y}`);
-      } else if (!gone && n.kind === "palm" && spr.texture.key === "palm_stump") (spr as Phaser.GameObjects.Image).setTexture(want);
+      } else if (!gone && n.kind === "palm" && spr.texture.key === "palm_stump") this.retexture(n, spr, want);
     }
 
     if (busy) {
@@ -863,7 +962,6 @@ export class SailScene extends Phaser.Scene {
     const to = g.sailing?.to ?? 0;
     for (let f = 0; f < 4; f++) if (!this.textures.exists(`sea_${f}`)) this.textures.addCanvas(`sea_${f}`, paintSeaTile(f));
     for (const id of [from, to]) if (!this.textures.exists(`thumb_${id}`)) this.textures.addCanvas(`thumb_${id}`, islandThumb(id));
-    islandArt(to);
     const cam = this.cameras.main;
     const zoom = zoomFor(this.scale.width, this.scale.height);
     cam.setZoom(zoom);
@@ -903,9 +1001,12 @@ export class SailScene extends Phaser.Scene {
     };
     this.events.on("update", onUpdate);
     this.events.once("shutdown", () => this.events.off("update", onUpdate));
+    const painted = loadIsland(to);
     this.time.delayedCall(DUR, () => {
-      useGame.getState().arrive();
-      this.scene.start("island");
+      painted.then(() => {
+        useGame.getState().arrive();
+        this.scene.start("island");
+      });
     });
   }
 }

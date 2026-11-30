@@ -1,7 +1,7 @@
 import { ITEM_SPRITES } from "./items-art";
 import { buildIcons } from "./gfx/icons";
 import { buildSprites } from "./gfx/sprites";
-import { paintIsland, paintThumbnail } from "./gfx/terrain";
+import { paintIsland, paintThumbnail, type IslandArt } from "./gfx/terrain";
 import { getIsland } from "./world";
 import { useArtReady } from "./artReady";
 
@@ -87,16 +87,27 @@ const canvasCache = new Map<string, HTMLCanvasElement>();
 export const artKeys = () => [...canvasCache.keys()];
 export const getArt = (key: string) => canvasCache.get(key);
 
-const islandCache = new Map<number, ReturnType<typeof paintIsland>>();
-/** Ground and animated water for one island, painted on first use. */
-export function islandArt(id: number) {
-  let a = islandCache.get(id);
-  if (!a) {
-    a = paintIsland(getIsland(id));
-    islandCache.set(id, a);
+const islandReady = new Map<number, IslandArt>();
+const islandJobs = new Map<number, Promise<IslandArt>>();
+/** Paints an island's ground and water once (in stages, so the page stays responsive). */
+export function loadIsland(id: number, onProgress?: (p: number) => void) {
+  let job = islandJobs.get(id);
+  if (!job) {
+    job = paintIsland(getIsland(id), onProgress).then((a) => {
+      islandReady.set(id, a);
+      return a;
+    });
+    islandJobs.set(id, job);
   }
+  return job;
+}
+/** The painted island; only call after loadIsland has resolved. */
+export function islandArt(id: number) {
+  const a = islandReady.get(id);
+  if (!a) throw new Error(`Island ${id} is not painted yet`);
   return a;
 }
+export const islandIsReady = (id: number) => islandReady.has(id);
 
 const thumbCache = new Map<number, HTMLCanvasElement>();
 export function islandThumb(id: number) {
@@ -122,7 +133,7 @@ export function prepareArt(onProgress?: (p: number) => void, island = 0) {
     onProgress?.(0.55);
     await tick();
     useArtReady.getState().set();
-    if (island >= 0) islandArt(island);
+    if (island >= 0) await loadIsland(island, (p) => onProgress?.(0.55 + p * 0.45));
     onProgress?.(1);
   })();
   return preparing.then(() => onProgress?.(1));

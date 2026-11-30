@@ -8,6 +8,7 @@
 - Visual language is set by `DESIGN.md` (driftwood plank and rope UI, material colour ramps in `src/game/gfx/core.ts`, Pixelify Sans). Read it before any UI change. No smooth gradients, glass, blur glow, emoji, serif, em dashes.
 - All art is procedural pixel art drawn in code: terrain per pixel from the island height field (`src/game/gfx/terrain.ts`), props, boats and characters from shapes (`src/game/gfx/sprites.ts`), new item icons (`src/game/gfx/icons.ts`) and the older 16x16 char-map icons (`src/game/items-art.ts`). `src/game/art.ts` caches everything (`prepareArt`, `islandArt`, `islandThumb`). No external image assets.
 - `/` is the dApp landing (server component with client islands in `src/components/landing`), `/play` is the game. On-chain stats come from `/api/stats` (pool memos, cached 30 s).
+- Islands are 84x62 tiles and painted asynchronously (`loadIsland` in `src/game/art.ts`); the island scene and the crossing wait for it. Each island has a hut (`island.hut`, solid footprint from `hutTiles`, door one tile below) used by `sleepHut` in the store.
 - Game time uses the real frame delta (`game.loop.rawDelta`, capped 0.25 s) and movement is sub-stepped; Phaser's smoothed delta slows the game on slow devices.
 - RLO is devnet only and has no monetary value. Every place that shows RLO says so. Never mainnet, never a price.
 - Wallets: Privy (Google login with embedded Solana wallet, or an external Solana wallet) when `NEXT_PUBLIC_PRIVY_APP_ID` is set, otherwise the labeled in-browser devnet test wallet. No seed phrase UI.

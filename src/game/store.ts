@@ -90,6 +90,8 @@ interface GameState {
   craft: (id: string) => string;
   placeCampfire: (x: number, y: number) => boolean;
   rest: () => string;
+  /** The hut: sleep until dawn in the evening or at night, a two-hour nap by day. */
+  sleepHut: () => string;
   sail: (to: number) => string;
   arrive: () => void;
   grant: (item: ItemId, qty: number, note: string) => void;
@@ -314,7 +316,34 @@ export const useGame = create<GameState>()(
           },
         });
         get().say("You sleep by the fire and wake at dawn.", "good");
-        get().track(s.clock > DAY_SECONDS * 0.06 ? { nights: 1, days: 1 } : { nights: 1 });
+        get().track({ nights: 1 });
+        if (s.clock > DAY_SECONDS * 0.06) get().newDay();
+        return "ok";
+      },
+
+      sleepHut: () => {
+        const s = get();
+        const late = s.clock > DAY_SECONDS * 0.6 || s.clock < DAY_SECONDS * 0.06;
+        if (late) {
+          const nextDay = s.clock > DAY_SECONDS * 0.06;
+          const toDawn = nextDay ? DAY_SECONDS - s.clock + DAY_SECONDS * 0.08 : DAY_SECONDS * 0.08 - s.clock;
+          const hours = toDawn / DAY_SECONDS;
+          set({
+            clock: DAY_SECONDS * 0.08,
+            day: nextDay ? s.day + 1 : s.day,
+            stats: { ...s.stats, energy: 100, hunger: clamp(s.stats.hunger - 18 * hours), thirst: clamp(s.stats.thirst - 22 * hours), health: clamp(s.stats.health + 30) },
+          });
+          get().say("You sleep safe and dry in the hut and wake at dawn. Health +30.", "good");
+          get().track({ nights: 1 });
+          if (nextDay) get().newDay();
+          return "ok";
+        }
+        const nap = DAY_SECONDS / 12;
+        set({
+          clock: s.clock + nap,
+          stats: { ...s.stats, energy: clamp(s.stats.energy + 45), health: clamp(s.stats.health + 8), hunger: clamp(s.stats.hunger - 5), thirst: clamp(s.stats.thirst - 6) },
+        });
+        get().say("You nap in the shade of the hut for two hours. Energy +45.", "good");
         return "ok";
       },
 
@@ -455,7 +484,7 @@ export const useGame = create<GameState>()(
     }),
     {
       name: "castaway-isles-save",
-      version: 3,
+      version: 4,
       // Older saves get the fields they did not have yet.
       migrate: (old, v) => {
         const o = old as Partial<GameState>;
@@ -467,6 +496,8 @@ export const useGame = create<GameState>()(
           washed: o.washed ?? [],
           dug: o.dug ?? [],
           skills: o.skills ?? { forage: 0, survival: 0, sea: 0 },
+          // Version 4 made the islands bigger: old positions no longer fit.
+          ...(v < 4 ? { depleted: {}, campfires: [], washed: [] } : {}),
         } as unknown as GameState;
       },
       // Screen, open panel and an in-progress crossing are session state; the loading screen always runs first.
