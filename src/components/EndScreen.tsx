@@ -2,7 +2,7 @@
 
 import { ISLANDS } from "@/game/data";
 import { useGame } from "@/game/store";
-import { TitleScene } from "./TitleScene";
+import { Diorama } from "./landing/Diorama";
 
 export function EndScreen() {
   const screen = useGame((s) => s.screen);
@@ -14,7 +14,7 @@ export function EndScreen() {
   const rescued = screen === "rescued";
   return (
     <div className="fixed inset-0 z-40 grid place-items-center p-4">
-      <TitleScene artReady />
+      <Diorama className="fixed inset-0" />
       <div className="plank relative w-full max-w-md p-5 pt-6 text-center">
         <h2 className="text-3xl font-bold">{rescued ? "Rescued!" : "Lost at sea"}</h2>
         <p className="cloth mt-3 p-3">

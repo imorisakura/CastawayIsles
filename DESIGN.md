@@ -8,8 +8,10 @@ come from that world: sand, surf, palm wood, rope, sailcloth, the trader's boat.
 
 | Decision | Reason from the game |
 |---|---|
-| Pixel art at 16 px per tile, drawn at 3x with nearest-neighbour scaling | One scale keeps the world, the UI and the text on the same grid. |
-| Palette of 16 colours taken from the islands: deep sea, shallow sea, foam, sand, dry sand, palm green, jungle green, bark, driftwood, rope, sailcloth, rock, iron, sunset orange, coral, night ink | A small palette makes every screen read as the same place. Nothing outside it. |
+| Pixel art at 16 px per tile, drawn at 2x to 4x with nearest-neighbour scaling | One scale keeps the world, the UI and the text on the same grid. |
+| Colours are material ramps taken from the islands (sea from abyss to foam, sand, grass, jungle, leaf, bark and driftwood, rock, cloth and rope, fire, skin), defined once in `src/game/gfx/core.ts` | Every screen reads as the same place; shading always steps through a material's own ramp. |
+| Light comes from the top left. Gradients are stepped or ordered-dithered (4x4 Bayer), never smooth | Keeps the hand-pixelled look while letting coasts, depth and foliage shade. |
+| The world is painted per pixel from each island's height field; collision uses the same field at tile centres | Organic coastlines that still match where you can walk. |
 | UI panels are driftwood planks with rope lashing; buttons are painted boards | The player builds a boat from these materials, so the UI is made of them too. |
 | One pixel font, Pixelify Sans (OFL), for all text; numbers are tabular | Text sits on the same pixel grid as the art. |
 | RLO amounts are always shown with a coin glyph and the word "devnet" near any wallet action | RLO is a devnet test token with no value; the player must never wonder whether it is real money. |
@@ -19,11 +21,13 @@ come from that world: sand, surf, palm wood, rope, sailcloth, the trader's boat.
 ## Allowed patterns
 
 - Looping water, foam and palm animations: they are the ocean and the trees, not decoration.
-- The day/night tint and the sunset on the title screen: the survival clock is a game mechanic.
+- The day/night tint, dusk tint and stepped light pools around fires, the beacon and the player at night: the survival clock is a game mechanic.
+- Weather (rain, storm flashes), fireflies, gulls and their shadows, footprints in sand, harvest chips and pop-up gains: they report what the world is doing.
+- On the landing page, the live island diorama: it is the game, not an illustration of it.
 - Pixel drop shadows under panels: they belong to the pixel-art style named above.
 
 ## Not allowed
 
-Gradients that are not part of the pixel palette, glass blur, glow, blobs, emoji, serif display
+Smooth gradients, glass blur, glow, blobs, emoji, serif display
 type, em dashes in copy, invented figures (every number comes from the game or the chain), and any
 wording that suggests RLO has monetary value.

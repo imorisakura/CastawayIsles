@@ -1,42 +1,95 @@
 import * as Phaser from "phaser";
-import { PALETTE, artKeys, getArt } from "./art";
-import { DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
+import { artKeys, getArt, islandArt, islandThumb } from "./art";
+import { CRAB, DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
+import { COL, hash } from "./gfx/core";
+import { WATER_FRAMES, paintSeaTile } from "./gfx/terrain";
 import { useHud } from "./hud";
 import { count, isNight, useGame } from "./store";
 import { MAP_H, MAP_W, T, TILE, getIsland, walkable, type WorldNode } from "./world";
 
-const ZOOM = 3;
 const SPEED = 62;
 const BOAT_KEYS = ["", "raft", "sailboat", "outrigger"];
+const FONT = "Pixelify Sans, monospace";
+const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
+export const zoomFor = (w: number, h: number) => (Math.min(w, h) < 560 ? 2 : Math.max(w, h) > 2200 ? 4 : 3);
 
-/** Registers every texture (painted during loading by prepareArt) and the animations, once per game. */
+/** Registers every painted canvas as a texture and builds the animations, once per game. */
 export function registerArt(scene: Phaser.Scene) {
   if (scene.textures.exists("player_down_0")) return;
   for (const k of artKeys()) scene.textures.addCanvas(k, getArt(k)!);
-  const anim = (key: string, frames: string[], rate: number) =>
-    scene.anims.create({ key, frames: frames.map((f) => ({ key: f })), frameRate: rate, repeat: -1 });
-  anim("walk_down", ["player_down_0", "player_down_1"], 6);
-  anim("walk_up", ["player_up_0", "player_up_1"], 6);
-  anim("walk_side", ["player_side_0", "player_side_1"], 6);
-  anim("fire", ["campfire_0", "campfire_1"], 5);
+  const anim = (key: string, frames: string[], rate: number, repeat = -1) =>
+    scene.anims.create({ key, frames: frames.map((f) => ({ key: f })), frameRate: rate, repeat });
+  for (const d of ["down", "up", "side"]) {
+    anim(`walk_${d}`, [0, 1, 2, 3].map((f) => `player_${d}_${f}`), 8);
+    anim(`work_${d}`, [4, 5].map((f) => `player_${d}_${f}`), 5);
+  }
+  anim("fire", [0, 1, 2, 3].map((f) => `campfire_${f}`), 8);
+  anim("beacon_fire", [0, 1, 2, 3].map((f) => `beacon_lit_${f}`), 8);
+  anim("spring", ["spring_0", "spring_1"], 2);
+  anim("trader", ["trader_0", "trader_1"], 1.5);
+  anim("crab_walk", ["crab_0", "crab_1"], 6);
+  anim("crab_angry", ["crab_angry_0", "crab_angry_1"], 9);
+  anim("gull_fly", ["gull_0", "gull_1"], 5);
+  anim("fish_swim", ["fish_0", "fish_1"], 4);
+  anim("marker", ["marker_0", "marker_1"], 3);
+}
+
+type Target =
+  | { kind: "node"; node: WorldNode }
+  | { kind: "dock" }
+  | { kind: "trader" }
+  | { kind: "fire" }
+  | { kind: "crab"; crab: Crab }
+  | { kind: "fish"; fish: Fish }
+  | { kind: "dig" };
+
+interface Crab {
+  spr: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  hp: number;
+  angry: boolean;
+  cd: number;
+  goal: { x: number; y: number };
+  respawnAt: number;
+}
+
+interface Fish {
+  spr: Phaser.GameObjects.Sprite;
+  goal: { x: number; y: number };
+  flee: number;
+  respawnAt: number;
 }
 
 export class IslandScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Sprite;
+  private playerShadow!: Phaser.GameObjects.Image;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private seenActs = useHud.getState().acts;
   private seenFires = useHud.getState().fires;
   private facing: "down" | "up" | "side" = "down";
   private flip = false;
-  private nodeSprites = new Map<string, Phaser.GameObjects.Image>();
+  private nodes: WorldNode[] = [];
+  private nodeSprites = new Map<string, Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
+  private palms: { img: Phaser.GameObjects.Image; v: number; phase: number; node: WorldNode }[] = [];
   private solid = new Set<string>();
-  private night!: Phaser.GameObjects.Rectangle;
-  private water!: Phaser.GameObjects.TileSprite;
-  private marker!: Phaser.GameObjects.Image;
-  private harvest: null | { node: WorldNode; t: number; dur: number } = null;
+  private water!: Phaser.GameObjects.Image;
+  private waterFrame = 0;
+  private dark!: Phaser.GameObjects.RenderTexture;
+  private dusk!: Phaser.GameObjects.Rectangle;
+  private marker!: Phaser.GameObjects.Sprite;
+  private work: null | { target: Target; t: number; dur: number } = null;
   private boat?: Phaser.GameObjects.Image;
-  private fires: Phaser.GameObjects.Sprite[] = [];
-  private beacon?: Phaser.GameObjects.Image;
+  private fires: { x: number; y: number }[] = [];
+  private beacon?: { spr: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image; node: WorldNode };
+  private digSpr?: Phaser.GameObjects.Image;
+  private crabs: Crab[] = [];
+  private fish: Fish[] = [];
+  private rain!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private flies!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private chips!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private gulls: { spr: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Image; vx: number }[] = [];
+  private lastStep = { x: 0, y: 0 };
+  private attackCd = 0;
   private islandId = -1;
   private unsub?: () => void;
 
@@ -49,94 +102,214 @@ export class IslandScene extends Phaser.Scene {
     const g = useGame.getState();
     this.islandId = g.island;
     const island = getIsland(g.island);
-    const w = MAP_W * TILE;
-    const h = MAP_H * TILE;
+    const W = MAP_W * TILE;
+    const H = MAP_H * TILE;
+    this.nodeSprites.clear();
+    this.palms = [];
+    this.solid.clear();
+    this.fires = [];
+    this.crabs = [];
+    this.fish = [];
+    this.gulls = [];
+    this.work = null;
 
-    // Sea: an animated deep-water layer under everything.
-    this.water = this.add.tileSprite(-200, -200, w + 400, h + 400, "t_deep_0").setOrigin(0).setDepth(0);
-
-    // Ground: painted once into one canvas texture.
-    const key = `ground_${g.island}`;
-    if (!this.textures.exists(key)) {
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext("2d")!;
-      const tex = (name: string) => (this.textures.get(name).getSourceImage() as HTMLCanvasElement);
-      for (let y = 0; y < MAP_H; y++) {
-        for (let x = 0; x < MAP_W; x++) {
-          const t = island.tiles[y][x];
-          const v = (x * 7 + y * 13) % 3;
-          if (t === T.Deep) continue;
-          let name = { [T.Shallow]: "shallow", [T.Sand]: "sand", [T.Grass]: "grass", [T.Jungle]: "jungle", [T.Dock]: "dock" }[t]!;
-          if (t === T.Shallow && [island.tiles[y - 1]?.[x], island.tiles[y + 1]?.[x], island.tiles[y]?.[x - 1], island.tiles[y]?.[x + 1]].includes(T.Sand)) name = "foam";
-          if (t === T.Dock) ctx.drawImage(tex(`t_shallow_${v}`), x * TILE, y * TILE);
-          ctx.drawImage(tex(`t_${name}_${v}`), x * TILE, y * TILE);
-        }
-      }
-      this.textures.addCanvas(key, c);
+    // Ground and moving water, painted per pixel for this island.
+    const art = islandArt(g.island);
+    const gk = `ground_${g.island}`;
+    if (!this.textures.exists(gk)) {
+      this.textures.addCanvas(gk, art.ground);
+      art.frames.forEach((c, i) => this.textures.addCanvas(`water_${g.island}_${i}`, c));
     }
-    this.add.image(0, 0, key).setOrigin(0).setDepth(1);
+    this.add.image(0, 0, gk).setOrigin(0).setDepth(0);
+    this.water = this.add.image(0, 0, `water_${g.island}_0`).setOrigin(0).setDepth(1);
 
-    // Nodes
-    for (const n of island.nodes) {
-      const tex = n.kind === "beacon" ? (g.beaconLit ? "beacon_lit" : "beacon_unlit") : n.kind;
-      const img = this.add.image(n.x * TILE + 8, n.y * TILE + 16, tex).setOrigin(0.5, 1).setDepth(10 + n.y);
-      this.nodeSprites.set(n.id, img);
-      if (n.kind === "beacon") this.beacon = img;
-      if (n.kind !== "driftwood" && n.kind !== "spring") this.solid.add(`${n.x},${n.y}`);
+    // Resource nodes, the beacon, and crates the last storm washed up.
+    const washed = g.washed.filter((w) => w.island === g.island).map((w) => ({ id: w.id, kind: "crate" as const, x: w.x, y: w.y }));
+    this.nodes = [...island.nodes, ...washed];
+    for (const n of this.nodes) this.addNode(n);
+
+    // Buried treasure
+    if (!g.dug.includes(g.island)) {
+      this.digSpr = this.add.image(island.dig.x * TILE + 8, island.dig.y * TILE + 12, "dig_spot").setOrigin(0.5, 1).setDepth(50 + island.dig.y * TILE);
     }
 
-    // Dock: the player's boat and the trader moored alongside.
+    // Dock: the player's boat on the left, Marlo's market boat on the right.
     const d = island.dockEnd;
-    this.add.image(d.x * TILE + 34, d.y * TILE + 10, "trader").setDepth(9).setOrigin(0.5, 1);
+    this.add.sprite(d.x * TILE + 40, d.y * TILE + 26, "trader_0").setOrigin(0.5, 1).setDepth(60 + d.y * TILE + 26).play("trader");
     this.refreshBoat();
 
     for (const f of g.campfires.filter((c) => c.island === g.island)) this.addFire(f.x, f.y);
 
     // Player
+    this.playerShadow = this.add.image(0, 0, "shadow_12").setAlpha(0.28).setDepth(2);
     this.player = this.add.sprite(island.spawn.x * TILE + 8, island.spawn.y * TILE + 14, "player_down_0").setOrigin(0.5, 1);
-    this.marker = this.add.image(0, 0, "coin").setScale(0.5).setDepth(900).setVisible(false);
+    this.marker = this.add.sprite(0, 0, "marker_0").setDepth(9000).setVisible(false).play("marker");
 
-    this.night = this.add.rectangle(-4000, -4000, 12000, 12000, Phaser.Display.Color.HexStringToColor(PALETTE.N).color, 1).setOrigin(0).setScrollFactor(0).setDepth(1000).setAlpha(0);
+    // Wildlife
+    for (let i = 0; i < ISLANDS[g.island].crabs; i++) this.spawnCrab(true);
+    for (let i = 0; i < ISLANDS[g.island].fish && island.shallows.length; i++) this.spawnFish();
+    for (let i = 0; i < 2; i++) {
+      const spr = this.add.sprite(-40, 0, "gull_0").setDepth(9500).play("gull_fly");
+      const shadow = this.add.image(-40, 0, "shadow_8").setAlpha(0.2).setDepth(3);
+      this.gulls.push({ spr, shadow, vx: 0 });
+    }
 
-    this.cameras.main.setZoom(ZOOM).setBounds(-40, -40, w + 80, h + 80).startFollow(this.player, true, 0.12, 0.12).setRoundPixels(true);
+    // Particles: chips when working, rain, fireflies.
+    this.chips = this.add.particles(0, 0, "chip_wood", {
+      speed: { min: 25, max: 70 },
+      angle: { min: 200, max: 340 },
+      gravityY: 220,
+      lifespan: 520,
+      emitting: false,
+    }).setDepth(9100);
+    this.rain = this.add.particles(0, 0, "drop", {
+      x: { min: 0, max: 700 },
+      y: -10,
+      speedY: { min: 250, max: 300 },
+      speedX: -60,
+      lifespan: 900,
+      quantity: 5,
+      frequency: 30,
+      alpha: 0.75,
+      emitting: false,
+    }).setDepth(9400);
+    this.flies = this.add.particles(0, 0, "firefly", {
+      x: { min: -160, max: 160 },
+      y: { min: -110, max: 110 },
+      speed: { min: 2, max: 9 },
+      lifespan: 2600,
+      alpha: { start: 0, end: 0, ease: (t: number) => Math.sin(t * Math.PI) },
+      frequency: 220,
+      emitting: false,
+    }).setDepth(9300);
+
+    // Night: a dark layer with light cut out around fires, the beacon and the player.
+    this.dusk = this.add.rectangle(0, 0, W, H, hex(COL.sunset), 1).setOrigin(0).setDepth(9590).setAlpha(0);
+    this.dark = this.add.renderTexture(0, 0, W, H).setOrigin(0).setDepth(9600);
+
+    const cam = this.cameras.main;
+    cam.setZoom(zoomFor(this.scale.width, this.scale.height)).setBounds(0, 0, W, H).startFollow(this.player, true, 0.14, 0.14).setRoundPixels(true);
+    cam.setBackgroundColor(COL.abyss);
+    this.scale.on("resize", this.onResize, this);
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT,E,SPACE,F") as Record<string, Phaser.Input.Keyboard.Key>;
     kb.addCapture("UP,DOWN,LEFT,RIGHT,SPACE");
 
-    // Test hook, only with ?debug in the URL: read state and move the player to a tile.
+    // Test hook, only with ?debug in the URL.
     if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("debug")) {
       (window as unknown as { __castaway: unknown }).__castaway = {
         game: useGame,
         hud: useHud,
         island: () => getIsland(this.islandId),
-        teleport: (tx: number, ty: number) => {
-          this.player.setPosition(tx * TILE + 8, ty * TILE + 14);
-        },
+        teleport: (tx: number, ty: number) => this.player.setPosition(tx * TILE + 8, ty * TILE + 14),
         face: (dir: "down" | "up" | "side", left = false) => {
           this.facing = dir;
           this.flip = left;
         },
+        crabs: () => this.crabs.map((c) => ({ x: c.spr.x, y: c.spr.y, hp: c.hp, alive: c.spr.visible })),
+        fish: () => this.fish.map((f) => ({ x: f.spr.x, y: f.spr.y, alive: f.spr.visible })),
+        moveCrab: (i: number, x: number, y: number) => this.crabs[i]?.spr.setPosition(x, y),
+        moveFish: (i: number, x: number, y: number) => this.fish[i]?.spr.setPosition(x, y),
+        player: () => ({ x: this.player.x, y: this.player.y }),
+        fps: () => this.game.loop.actualFps,
       };
     }
 
     this.unsub = useGame.subscribe((s, prev) => {
       if (s.boat !== prev.boat) this.refreshBoat();
-      if (s.beaconLit !== prev.beaconLit && this.beacon) this.beacon.setTexture(s.beaconLit ? "beacon_lit" : "beacon_unlit");
+      if (s.beaconLit !== prev.beaconLit && this.beacon) this.lightBeacon();
       if (s.campfires.length > prev.campfires.length) {
         const f = s.campfires[s.campfires.length - 1];
         if (f.island === this.islandId) this.addFire(f.x, f.y);
       }
+      if (s.washed.length !== prev.washed.length) {
+        for (const w of s.washed) {
+          if (w.island !== this.islandId || this.nodeSprites.has(w.id)) continue;
+          const n = { id: w.id, kind: "crate" as const, x: w.x, y: w.y };
+          this.nodes.push(n);
+          this.addNode(n);
+        }
+      }
+      if (s.dug.includes(this.islandId) && !prev.dug.includes(this.islandId)) this.digSpr?.destroy();
       if (s.sailing && !prev.sailing) this.scene.start("sail");
       if (s.island !== this.islandId && !s.sailing) this.scene.restart();
     });
     this.events.once("shutdown", () => {
       this.unsub?.();
+      this.scale.off("resize", this.onResize, this);
       useHud.getState().setPrompt(null);
       useHud.getState().setProgress(null);
     });
+  }
+
+  private onResize(size: Phaser.Structs.Size) {
+    this.cameras.main.setZoom(zoomFor(size.width, size.height));
+  }
+
+  /* ---------------------------------------------------------------- world */
+
+  private variant(id: string, n: number) {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+    return Math.abs(h) % n;
+  }
+
+  private nodeTexture(n: WorldNode, gone: boolean) {
+    const v = this.variant(n.id, 3);
+    switch (n.kind) {
+      case "palm":
+        return gone ? "palm_stump" : `palm_${v}_0`;
+      case "bush":
+        return gone ? `bush_bare_${v}` : `bush_${v}`;
+      case "rock":
+        return `rock_${v}`;
+      case "ore":
+        return `ore_${v}`;
+      case "driftwood":
+        return `driftwood_${v % 2}`;
+      case "crate":
+        return gone ? "crate_open" : "crate";
+      case "spring":
+        return "spring_0";
+      case "beacon":
+        return useGame.getState().beaconLit ? "beacon_lit_0" : "beacon_unlit";
+      default:
+        return n.kind;
+    }
+  }
+
+  private isGone(n: WorldNode) {
+    return (useGame.getState().depleted[n.id] ?? 0) > Date.now();
+  }
+
+  private addNode(n: WorldNode) {
+    const gone = this.isGone(n);
+    const x = n.x * TILE + 8;
+    const y = n.y * TILE + 15;
+    const tex = this.nodeTexture(n, gone);
+    const shadowW = n.kind === "palm" ? 26 : n.kind === "beacon" ? 26 : n.kind === "driftwood" || n.kind === "spring" ? 0 : 18;
+    if (shadowW) this.add.image(x + 2, y - 1, `shadow_${shadowW}`).setAlpha(0.25).setDepth(2);
+    if (n.kind === "palm") this.add.image(x + 12, y - 4, "shadow_26").setAlpha(0.16).setDepth(2).setScale(1.1, 1.4);
+    const spr = n.kind === "spring" ? this.add.sprite(x, y + 1, tex).play("spring") : this.add.image(x, y, tex);
+    spr.setOrigin(0.5, 1).setDepth(100 + y);
+    const hiddenWhenGone = n.kind === "rock" || n.kind === "ore" || n.kind === "driftwood";
+    if (gone && hiddenWhenGone) spr.setVisible(false);
+    this.nodeSprites.set(n.id, spr);
+    if (n.kind === "palm" && spr instanceof Phaser.GameObjects.Image) this.palms.push({ img: spr, v: this.variant(n.id, 3), phase: hash(n.x, n.y) * 3, node: n });
+    if (n.kind === "beacon") {
+      this.beacon = { spr, node: n };
+      if (useGame.getState().beaconLit) this.lightBeacon();
+    }
+    if (n.kind !== "driftwood" && n.kind !== "spring" && !(gone && hiddenWhenGone)) this.solid.add(`${n.x},${n.y}`);
+  }
+
+  private lightBeacon() {
+    if (!this.beacon) return;
+    const { node } = this.beacon;
+    this.beacon.spr.destroy();
+    const spr = this.add.sprite(node.x * TILE + 8, node.y * TILE + 15, "beacon_lit_0").setOrigin(0.5, 1).setDepth(100 + node.y * TILE + 15).play("beacon_fire");
+    this.beacon = { spr, node };
   }
 
   private refreshBoat() {
@@ -144,13 +317,17 @@ export class IslandScene extends Phaser.Scene {
     const d = getIsland(this.islandId).dockEnd;
     this.boat?.destroy();
     this.boat = undefined;
-    if (g.boat > 0) this.boat = this.add.image(d.x * TILE - 18, d.y * TILE + 12, BOAT_KEYS[g.boat]).setDepth(9).setOrigin(0.5, 1);
+    if (g.boat > 0) {
+      const key = BOAT_KEYS[g.boat];
+      const w = getArt(key)!.width;
+      this.boat = this.add.image(d.x * TILE + 2 - w / 2, d.y * TILE + 22, key).setOrigin(0.5, 1).setDepth(60 + d.y * TILE + 22);
+    }
   }
 
   private addFire(x: number, y: number) {
-    const s = this.add.sprite(x * TILE + 8, y * TILE + 16, "campfire_0").setOrigin(0.5, 1).setDepth(10 + y);
-    s.play("fire");
-    this.fires.push(s);
+    this.add.image(x * TILE + 9, y * TILE + 14, "shadow_12").setAlpha(0.3).setDepth(2);
+    this.add.sprite(x * TILE + 8, y * TILE + 16, "campfire_0").setOrigin(0.5, 1).setDepth(100 + y * TILE + 16).play("fire");
+    this.fires.push({ x: x * TILE + 8, y: y * TILE + 10 });
     this.solid.add(`${x},${y}`);
   }
 
@@ -165,55 +342,238 @@ export class IslandScene extends Phaser.Scene {
     return !walkable(t) || this.solid.has(`${tx},${ty}`);
   }
 
-  /** What the player can act on right now. */
-  private target(): { kind: "node"; node: WorldNode } | { kind: "dock" } | { kind: "trader" } | { kind: "fire" } | null {
+  /* -------------------------------------------------------------- wildlife */
+
+  private randomBeach() {
+    const b = getIsland(this.islandId).beach;
+    const p = b[Math.floor(Math.random() * b.length)];
+    return p ? { x: p.x * TILE + 4 + Math.random() * 8, y: p.y * TILE + 6 + Math.random() * 6 } : null;
+  }
+
+  private spawnCrab(initial: boolean) {
+    const at = this.randomBeach();
+    if (!at) return;
+    if (initial) {
+      const spr = this.add.sprite(at.x, at.y, "crab_0").setOrigin(0.5, 1).play("crab_walk");
+      const shadow = this.add.image(at.x, at.y, "shadow_12").setAlpha(0.25).setDepth(2);
+      this.crabs.push({ spr, shadow, hp: CRAB.hp, angry: false, cd: 0, goal: at, respawnAt: 0 });
+    }
+  }
+
+  private spawnFish() {
+    const s = getIsland(this.islandId).shallows;
+    const p = s[Math.floor(Math.random() * s.length)];
+    const spr = this.add.sprite(p.x * TILE + 8, p.y * TILE + 8, "fish_0").setAlpha(0.7).setDepth(3).play("fish_swim");
+    this.fish.push({ spr, goal: { x: spr.x, y: spr.y }, flee: 0, respawnAt: 0 });
+  }
+
+  private updateCrabs(dt: number, night: boolean) {
     const g = useGame.getState();
-    const island = getIsland(this.islandId);
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const c of this.crabs) {
+      if (!c.spr.visible) {
+        if (Date.now() > c.respawnAt) {
+          const at = this.randomBeach();
+          if (at) {
+            c.spr.setPosition(at.x, at.y).setVisible(true).play("crab_walk");
+            c.hp = CRAB.hp;
+            c.angry = false;
+            c.shadow.setVisible(true);
+          }
+        }
+        continue;
+      }
+      c.cd = Math.max(0, c.cd - dt);
+      const d = Math.hypot(px - c.spr.x, py - c.spr.y);
+      const hunting = (c.angry || night) && d < CRAB.sight && g.screen === "play" && !g.sailing;
+      let goal = c.goal;
+      if (hunting) goal = { x: px, y: py };
+      else if (Math.hypot(goal.x - c.spr.x, goal.y - c.spr.y) < 2 || Math.random() < 0.004) {
+        const a = Math.random() * Math.PI * 2;
+        c.goal = goal = { x: c.spr.x + Math.cos(a) * 30, y: c.spr.y + Math.sin(a) * 14 };
+      }
+      const speed = hunting ? CRAB.speed : 12;
+      const dx = goal.x - c.spr.x;
+      const dy = goal.y - c.spr.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = c.spr.x + (dx / len) * speed * dt;
+      const ny = c.spr.y + (dy / len) * speed * dt;
+      const t = this.tileAt(nx, ny - 2).t;
+      if (walkable(t) && t !== T.Dock && !this.solid.has(`${Math.floor(nx / TILE)},${Math.floor((ny - 2) / TILE)}`)) c.spr.setPosition(nx, ny);
+      else c.goal = { x: c.spr.x, y: c.spr.y };
+      const anim = hunting ? "crab_angry" : "crab_walk";
+      if (c.spr.anims.currentAnim?.key !== anim) c.spr.play(anim);
+      c.spr.setDepth(100 + c.spr.y);
+      c.shadow.setPosition(c.spr.x + 1, c.spr.y - 1);
+      if (hunting && d < 9 && c.cd === 0 && !this.work) {
+        c.cd = CRAB.cooldown;
+        const dmg = night ? CRAB.damageNight : CRAB.damageDay;
+        g.hurt(dmg, `A crab pinches you. Health -${dmg}.`);
+        useHud.getState().setHurt();
+        this.cameras.main.shake(120, 0.006);
+        this.player.setTintFill(hex(COL.coral));
+        this.time.delayedCall(90, () => this.player.clearTint());
+        const kx = px + ((px - c.spr.x) / (d || 1)) * 8;
+        const ky = py + ((py - c.spr.y) / (d || 1)) * 8;
+        if (!this.blocked(kx, ky - 2)) this.player.setPosition(kx, ky);
+      }
+    }
+  }
+
+  private updateFish(dt: number) {
+    const shallows = getIsland(this.islandId).shallows;
+    for (const f of this.fish) {
+      if (!f.spr.visible) {
+        if (Date.now() > f.respawnAt) {
+          const p = shallows[Math.floor(Math.random() * shallows.length)];
+          f.spr.setPosition(p.x * TILE + 8, p.y * TILE + 8).setVisible(true);
+        }
+        continue;
+      }
+      f.flee = Math.max(0, f.flee - dt);
+      if (Math.hypot(f.goal.x - f.spr.x, f.goal.y - f.spr.y) < 2 || Math.random() < 0.006) {
+        const p = shallows[Math.floor(Math.random() * shallows.length)];
+        const near = Math.hypot(p.x * TILE - f.spr.x, p.y * TILE - f.spr.y) < 80 || f.flee > 0;
+        if (near) f.goal = { x: p.x * TILE + 4 + Math.random() * 8, y: p.y * TILE + 4 + Math.random() * 8 };
+      }
+      const dx = f.goal.x - f.spr.x;
+      const dy = f.goal.y - f.spr.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const sp = f.flee > 0 ? 60 : 10;
+      f.spr.setPosition(f.spr.x + (dx / len) * sp * dt, f.spr.y + (dy / len) * sp * dt);
+      f.spr.setFlipX(dx > 0);
+    }
+  }
+
+  private updateGulls(dt: number, night: boolean) {
+    const cam = this.cameras.main.worldView;
+    for (const gl of this.gulls) {
+      if (gl.spr.x < cam.x - 60 || gl.spr.x > cam.right + 60 || gl.vx === 0) {
+        if (night || Math.random() > 0.004) {
+          gl.spr.setVisible(false);
+          gl.shadow.setVisible(false);
+          continue;
+        }
+        const ltr = Math.random() < 0.5;
+        gl.vx = ltr ? 34 : -34;
+        gl.spr.setPosition(ltr ? cam.x - 40 : cam.right + 40, cam.y + 20 + Math.random() * cam.height * 0.6).setFlipX(!ltr).setVisible(true);
+        gl.shadow.setVisible(true);
+      }
+      gl.spr.x += gl.vx * dt;
+      gl.spr.y += Math.sin(this.time.now / 300) * 0.15;
+      gl.shadow.setPosition(gl.spr.x + 6, gl.spr.y + 34);
+    }
+  }
+
+  /* ------------------------------------------------------------- feedback */
+
+  private popText(text: string, x: number, y: number, color: string = COL.flowerW) {
+    const t = this.add
+      .text(x, y, text, { fontFamily: FONT, fontSize: "7px", color, resolution: 4, stroke: COL.ink, strokeThickness: 2 })
+      .setOrigin(0.5, 1)
+      .setDepth(9800);
+    this.tweens.add({ targets: t, y: y - 14, alpha: 0, duration: 1100, ease: "Quad.easeOut", onComplete: () => t.destroy() });
+  }
+
+  private burst(tex: string, x: number, y: number, n = 6) {
+    this.chips.setTexture(tex);
+    this.chips.explode(n, x, y);
+  }
+
+  /* --------------------------------------------------------------- targets */
+
+  private facingPoint(reach = 10) {
     const px = this.player.x;
     const py = this.player.y - 4;
-    const fx = px + (this.facing === "side" ? (this.flip ? -10 : 10) : 0);
-    const fy = py + (this.facing === "down" ? 10 : this.facing === "up" ? -10 : 0);
+    return {
+      x: px + (this.facing === "side" ? (this.flip ? -reach : reach) : 0),
+      y: py + (this.facing === "down" ? reach : this.facing === "up" ? -reach : 0),
+    };
+  }
+
+  private target(): Target | null {
+    const g = useGame.getState();
+    const island = getIsland(this.islandId);
+    const f = this.facingPoint();
+    for (const c of this.crabs) {
+      if (c.spr.visible && Math.hypot(c.spr.x - f.x, c.spr.y - 3 - f.y) < 16) return { kind: "crab", crab: c };
+    }
     let best: WorldNode | null = null;
     let bestD = 18;
-    for (const n of island.nodes) {
-      if ((g.depleted[n.id] ?? 0) > Date.now()) continue;
-      const d = Math.hypot(n.x * TILE + 8 - fx, n.y * TILE + 10 - fy);
+    for (const n of this.nodes) {
+      if (this.isGone(n) && n.kind !== "beacon") continue;
+      const d = Math.hypot(n.x * TILE + 8 - f.x, n.y * TILE + 10 - f.y);
       if (d < bestD) {
         bestD = d;
         best = n;
       }
     }
     if (best) return { kind: "node", node: best };
-    for (const f of g.campfires.filter((c) => c.island === this.islandId)) {
-      if (Math.hypot(f.x * TILE + 8 - fx, f.y * TILE + 10 - fy) < 18) return { kind: "fire" };
+    if (!g.dug.includes(this.islandId) && Math.hypot(island.dig.x * TILE + 8 - f.x, island.dig.y * TILE + 8 - f.y) < 16) return { kind: "dig" };
+    for (const fire of g.campfires.filter((c) => c.island === this.islandId)) {
+      if (Math.hypot(fire.x * TILE + 8 - f.x, fire.y * TILE + 10 - f.y) < 18) return { kind: "fire" };
+    }
+    const far = this.facingPoint(20);
+    for (const fish of this.fish) {
+      if (fish.spr.visible && Math.hypot(fish.spr.x - far.x, fish.spr.y - far.y) < 18) return { kind: "fish", fish };
     }
     const d = island.dockEnd;
-    const onDockEnd = Math.abs(px - (d.x * TILE + 8)) < 12 && Math.abs(py - d.y * TILE) < 22;
-    if (onDockEnd) return this.flip && this.facing === "side" ? { kind: "dock" } : this.facing === "side" ? { kind: "trader" } : { kind: "dock" };
+    const px = this.player.x;
+    const py = this.player.y - 4;
+    if (Math.abs(px - (d.x * TILE + 8)) < 12 && Math.abs(py - d.y * TILE) < 22) {
+      return this.facing === "side" && !this.flip ? { kind: "trader" } : { kind: "dock" };
+    }
     return null;
   }
 
-  private promptFor(t: ReturnType<IslandScene["target"]>): string | null {
+  private promptFor(t: Target | null): string | null {
     const g = useGame.getState();
     if (!t) return null;
-    if (t.kind === "dock") return g.boat ? "E: Board your boat and open the sea chart" : "E: Open the sea chart (build a raft to sail)";
-    if (t.kind === "trader") return "E: Trade with Marlo (RLO shop)";
-    if (t.kind === "fire") return isNight(g.clock) ? "E: Rest by the fire until dawn" : "E: Rest by the fire (sleeps until dawn)";
+    const has = (i: Parameters<typeof count>[1]) => count(g.inventory, i) > 0;
+    switch (t.kind) {
+      case "dock":
+        return g.boat ? "E: Board your boat and open the sea chart" : "E: Open the sea chart (build a raft to sail)";
+      case "trader":
+        return "E: Trade with Marlo (RLO shop)";
+      case "fire":
+        return isNight(g.clock) ? "E: Rest by the fire until dawn" : "E: Rest by the fire (sleeps until dawn)";
+      case "crab":
+        return `E: Strike the crab${has("fishing_spear") || has("stone_axe") || has("steel_axe") ? "" : " (bare hands)"}`;
+      case "fish":
+        return has("fishing_spear") ? "E: Spear the fish" : "Fish: needs a fishing spear";
+      case "dig":
+        return has("shovel") ? "E: Dig up what is buried here" : "Something is buried here: needs a shovel";
+    }
     const n = t.node;
     if (n.kind === "beacon") return g.beaconLit ? "The beacon is lit" : "E: Light the beacon (10 wood, 2 sailcloth)";
     const def = NODES[n.kind as NodeKind];
     if (def.drink) return `E: Drink from the ${def.label.toLowerCase()}`;
-    if (def.tool && !count(g.inventory, def.tool) && !(def.bestTool && count(g.inventory, def.bestTool))) {
-      return `${def.label}: needs a ${ITEMS[def.tool].name.toLowerCase()}`;
-    }
+    if (def.tool && !has(def.tool) && !(def.bestTool && has(def.bestTool))) return `${def.label}: needs a ${ITEMS[def.tool].name.toLowerCase()}`;
     return `E: ${n.kind === "palm" ? "Chop" : n.kind === "rock" || n.kind === "ore" ? "Break" : n.kind === "crate" ? "Open" : "Gather"} ${def.label.toLowerCase()}`;
   }
 
-  private act(t: NonNullable<ReturnType<IslandScene["target"]>>) {
+  private act(t: Target) {
     const g = useGame.getState();
-    if (t.kind === "dock") return g.setPanel("chart");
-    if (t.kind === "trader") return g.setPanel("shop");
-    if (t.kind === "fire") return g.rest();
+    const has = (i: Parameters<typeof count>[1]) => count(g.inventory, i) > 0;
+    switch (t.kind) {
+      case "dock":
+        return g.setPanel("chart");
+      case "trader":
+        return g.setPanel("shop");
+      case "fire":
+        return g.rest();
+      case "crab":
+        return this.strike(t.crab);
+      case "fish":
+        if (!has("fishing_spear")) return g.say("You need a fishing spear for that.", "bad");
+        this.work = { target: t, t: 0, dur: 0.55 };
+        return;
+      case "dig":
+        if (!has("shovel")) return g.say("You need a shovel to dig.", "bad");
+        this.work = { target: t, t: 0, dur: 2.4 * g.perk("forage") };
+        return;
+    }
     const n = t.node;
     if (n.kind === "beacon") {
       if (!g.beaconLit) g.setPanel("craft");
@@ -221,73 +581,181 @@ export class IslandScene extends Phaser.Scene {
     }
     const def = NODES[n.kind as NodeKind];
     let dur = def.handTime;
-    if (def.bestTool && count(g.inventory, def.bestTool)) dur = def.bestTime;
-    else if (def.tool) dur = count(g.inventory, def.tool) ? def.toolTime : undefined;
+    if (def.bestTool && has(def.bestTool)) dur = def.bestTime;
+    else if (def.tool) dur = has(def.tool) ? def.toolTime : undefined;
     if (dur === undefined) return g.say(`You need a ${ITEMS[def.tool!].name.toLowerCase()} for that.`, "bad");
     if (g.stats.energy < 3) return g.say("Too tired. Eat, then rest by a campfire.", "bad");
-    this.harvest = { node: n, t: 0, dur };
+    this.work = { target: t, t: 0, dur: dur * g.perk("forage") };
   }
 
+  private strike(c: Crab) {
+    if (this.attackCd > 0) return;
+    const g = useGame.getState();
+    this.attackCd = 0.45;
+    const armed = count(g.inventory, "fishing_spear") || count(g.inventory, "steel_axe") || count(g.inventory, "stone_axe");
+    c.hp -= armed ? 2 : 1;
+    c.angry = true;
+    this.player.play(`work_${this.facing}`, true);
+    c.spr.setTintFill(hex(COL.white));
+    this.time.delayedCall(80, () => c.spr.clearTint());
+    const d = Math.hypot(c.spr.x - this.player.x, c.spr.y - this.player.y) || 1;
+    c.spr.x += ((c.spr.x - this.player.x) / d) * 6;
+    c.spr.y += ((c.spr.y - this.player.y) / d) * 6;
+    if (c.hp <= 0) {
+      this.burst("chip_berry", c.spr.x, c.spr.y - 4, 8);
+      this.popText("+1 crab meat", c.spr.x, c.spr.y - 10);
+      c.spr.setVisible(false);
+      c.shadow.setVisible(false);
+      c.respawnAt = Date.now() + CRAB.respawn * 1000;
+      g.crabDefeated();
+    }
+  }
+
+  private finishWork(t: Target) {
+    const g = useGame.getState();
+    if (t.kind === "fish") {
+      const f = t.fish;
+      const ok = f.spr.visible && Math.random() < 0.65;
+      this.burst("splash", f.spr.x, f.spr.y, 8);
+      if (ok) {
+        f.spr.setVisible(false);
+        f.respawnAt = Date.now() + 40_000;
+        this.popText("+1 raw fish", f.spr.x, f.spr.y - 6);
+      } else f.flee = 2;
+      g.catchFish(ok);
+      return;
+    }
+    if (t.kind === "dig") {
+      const isl = getIsland(this.islandId);
+      const x = isl.dig.x * TILE + 8;
+      const y = isl.dig.y * TILE + 12;
+      this.burst("sand_puff", x, y - 2, 12);
+      const chest = this.add.image(x, y, "chest").setOrigin(0.5, 1).setDepth(100 + y);
+      this.tweens.add({ targets: chest, y: y - 8, duration: 300, yoyo: true, hold: 900, onComplete: () => this.tweens.add({ targets: chest, alpha: 0, duration: 400, onComplete: () => chest.destroy() }) });
+      this.popText("Sea chest!", x, y - 14, COL.flame);
+      g.digTreasure();
+      return;
+    }
+    if (t.kind !== "node" || t.node.kind === "beacon") return;
+    const n = t.node;
+    const kind = n.kind as NodeKind;
+    const before = { ...g.inventory };
+    g.harvest(n.id, kind);
+    const after = useGame.getState().inventory;
+    const got = (Object.keys(after) as (keyof typeof after)[]).filter((k) => (after[k] ?? 0) > (before[k] ?? 0)).map((k) => `+${(after[k] ?? 0) - (before[k] ?? 0)} ${ITEMS[k].name.toLowerCase()}`);
+    const x = n.x * TILE + 8;
+    const y = n.y * TILE + 8;
+    if (got.length) this.popText(got.slice(0, 2).join("  "), this.player.x, this.player.y - 26);
+    const chip = kind === "palm" ? "chip_leaf" : kind === "rock" || kind === "ore" ? "chip_stone" : kind === "bush" ? "chip_berry" : kind === "spring" ? "splash" : "chip_wood";
+    this.burst(chip, x, kind === "palm" ? y - 20 : y, kind === "palm" ? 10 : 7);
+    if (kind === "palm") this.burst("chip_wood", x, y, 5);
+    if (NODES[kind].drink) return;
+    const spr = this.nodeSprites.get(n.id)!;
+    if (kind === "palm" || kind === "bush" || kind === "crate") (spr as Phaser.GameObjects.Image).setTexture(this.nodeTexture(n, true));
+    else {
+      spr.setVisible(false);
+      this.solid.delete(`${n.x},${n.y}`);
+    }
+  }
+
+  /* ----------------------------------------------------------------- frame */
+
   update(_: number, deltaMs: number) {
-    const dt = Math.min(0.05, deltaMs / 1000);
+    // Real elapsed time (Phaser smooths delta toward 60 fps, which slows the game on slow devices).
+    const dt = Math.min(0.25, (this.game.loop.rawDelta || deltaMs) / 1000);
     const g = useGame.getState();
     g.tick(dt);
-
-    this.water.tilePositionX += dt * 6;
-    this.water.tilePositionY += Math.sin(this.time.now / 1400) * dt * 3;
-
-    // Day and night
-    const c = g.clock / DAY_SECONDS;
-    const dark = c < 0.06 ? 0.5 * (1 - c / 0.06) : c > 0.62 ? Math.min(0.55, ((c - 0.62) / 0.12) * 0.55) : 0;
-    this.night.setAlpha(dark);
-
     const hud = useHud.getState();
-    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null;
+    const night = isNight(g.clock);
+    const storm = g.weather === "storm";
+    const wet = g.weather !== "clear";
 
-    // Harvesting in progress
-    if (this.harvest) {
+    // Water and palms move faster in a storm.
+    const wf = Math.floor(this.time.now / (storm ? 90 : 150)) % WATER_FRAMES;
+    if (wf !== this.waterFrame) {
+      this.waterFrame = wf;
+      this.water.setTexture(`water_${this.islandId}_${wf}`);
+    }
+    const sway = this.time.now / (storm ? 140 : 420);
+    for (const p of this.palms) {
+      if (p.img.texture.key === "palm_stump") continue;
+      const f = Math.floor(sway + p.phase) % 3;
+      const key = `palm_${p.v}_${f}`;
+      if (p.img.texture.key !== key) p.img.setTexture(key);
+    }
+
+    // Light: dusk tint, then darkness with pools of light.
+    const c = g.clock / DAY_SECONDS;
+    let darkness = c < 0.06 ? 0.74 * (1 - c / 0.06) : c > 0.64 ? Math.min(0.74, ((c - 0.64) / 0.1) * 0.74) : 0;
+    darkness = Math.min(0.8, darkness + (storm ? 0.3 : wet ? 0.14 : 0));
+    const duskA = c > 0.55 && c < 0.74 ? Math.sin(((c - 0.55) / 0.19) * Math.PI) * 0.16 : c < 0.08 ? (1 - c / 0.08) * 0.1 : 0;
+    this.dusk.setAlpha(duskA);
+    if (darkness > 0.01 || this.dark.visible) this.dark.clear();
+    this.dark.setVisible(darkness > 0.01);
+    if (darkness > 0.01) {
+      this.dark.fill(hex(COL.night), darkness);
+      const flick = 1 + Math.sin(this.time.now / 90) * 0.04;
+      for (const f of this.fires) this.dark.erase("light_80", f.x - 80 * flick, f.y - 80 * flick);
+      if (g.beaconLit && this.beacon) this.dark.erase("light_80", this.beacon.node.x * TILE + 8 - 80, this.beacon.node.y * TILE - 30 - 80);
+      this.dark.erase("light_24", this.player.x - 24, this.player.y - 34);
+      const d = getIsland(this.islandId).dockEnd;
+      this.dark.erase("light_24", d.x * TILE + 58 - 24, d.y * TILE + 2 - 24);
+    }
+
+    // Weather particles follow the camera.
+    const view = this.cameras.main.worldView;
+    this.rain.setPosition(view.x - 20, view.y - 10);
+    this.rain.emitting = wet;
+    if (wet) this.rain.frequency = storm ? 8 : 22;
+    if (storm && Math.random() < 0.0016) this.cameras.main.flash(140, 230, 240, 255);
+    this.flies.setPosition(this.player.x, this.player.y);
+    this.flies.emitting = darkness > 0.35 && !wet;
+
+    this.updateGulls(dt, night || wet);
+    this.updateFish(dt);
+    this.attackCd = Math.max(0, this.attackCd - dt);
+
+    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null;
+    this.updateCrabs(dt, night);
+
+    // Work in progress (gathering, fishing, digging)
+    if (this.work) {
       const k = this.keys;
       const moving = k.W.isDown || k.A.isDown || k.S.isDown || k.D.isDown || k.UP.isDown || k.DOWN.isDown || k.LEFT.isDown || k.RIGHT.isDown || hud.stick.x !== 0 || hud.stick.y !== 0;
       if (moving || busy) {
-        this.harvest = null;
+        this.work = null;
         hud.setProgress(null);
       } else {
-        this.harvest.t += dt;
-        hud.setProgress(Math.min(1, this.harvest.t / this.harvest.dur));
-        if (this.harvest.t >= this.harvest.dur) {
-          const n = this.harvest.node;
-          this.harvest = null;
+        this.work.t += dt;
+        hud.setProgress(Math.min(1, this.work.t / this.work.dur));
+        this.player.play(`work_${this.facing}`, true);
+        if (Math.random() < dt * 3 && this.work.target.kind === "node") {
+          const n = this.work.target.node;
+          this.burst(n.kind === "palm" ? "chip_wood" : n.kind === "rock" || n.kind === "ore" ? "chip_stone" : "chip_leaf", n.x * TILE + 8, n.y * TILE + 8, 2);
+        }
+        if (this.work.t >= this.work.dur) {
+          const t = this.work.target;
+          this.work = null;
           hud.setProgress(null);
-          if (n.kind !== "beacon") {
-            const kind = n.kind as NodeKind;
-            g.harvest(n.id, kind);
-            if (!NODES[kind].drink) {
-              const img = this.nodeSprites.get(n.id)!;
-              if (kind === "palm") img.setTexture("palm_stump");
-              else img.setVisible(false);
-              if (kind !== "palm") this.solid.delete(`${n.x},${n.y}`);
-            }
-          }
+          this.finishWork(t);
         }
       }
-      this.player.anims.stop();
+      this.syncPlayer();
       return;
     }
 
     // Regrowth
-    for (const n of getIsland(this.islandId).nodes) {
+    for (const n of this.nodes) {
       if (n.kind === "beacon") continue;
-      const until = g.depleted[n.id];
-      const img = this.nodeSprites.get(n.id)!;
-      const gone = until !== undefined && until > Date.now();
-      if (!gone && (img.texture.key === "palm_stump" || !img.visible)) {
-        img.setTexture(n.kind).setVisible(true);
+      const gone = this.isGone(n);
+      const spr = this.nodeSprites.get(n.id);
+      if (!spr) continue;
+      const want = this.nodeTexture(n, gone);
+      if (!gone && (!spr.visible || (spr.texture.key !== want && n.kind !== "palm" && n.kind !== "spring"))) {
+        if (spr instanceof Phaser.GameObjects.Image) spr.setTexture(want);
+        spr.setVisible(true);
         if (n.kind !== "driftwood" && n.kind !== "spring") this.solid.add(`${n.x},${n.y}`);
-      } else if (gone && img.visible && n.kind !== "palm" && img.texture.key === n.kind) {
-        img.setVisible(false);
-      } else if (gone && n.kind === "palm" && img.texture.key === "palm") {
-        img.setTexture("palm_stump");
-      }
+      } else if (!gone && n.kind === "palm" && spr.texture.key === "palm_stump") (spr as Phaser.GameObjects.Image).setTexture(want);
     }
 
     if (busy) {
@@ -295,6 +763,7 @@ export class IslandScene extends Phaser.Scene {
       hud.setPrompt(null);
       this.seenActs = hud.acts;
       this.seenFires = hud.fires;
+      this.syncPlayer();
       return;
     }
 
@@ -309,32 +778,54 @@ export class IslandScene extends Phaser.Scene {
       vx /= mag;
       vy /= mag;
     }
-    const slow = g.stats.energy < 15 ? 0.6 : 1;
-    const nx = this.player.x + vx * SPEED * slow * dt;
-    const ny = this.player.y + vy * SPEED * slow * dt;
+    const slow = (g.stats.energy < 15 ? 0.6 : 1) * (storm ? 0.85 : 1);
+    // Move in small steps so a slow frame cannot carry the player through a rock.
     const foot = (x: number, y: number) => !this.blocked(x - 4, y - 2) && !this.blocked(x + 4, y - 2);
-    if (vx && foot(nx, this.player.y)) this.player.x = nx;
-    if (vy && foot(this.player.x, ny)) this.player.y = ny;
+    const dist = SPEED * slow * dt;
+    const steps = Math.max(1, Math.ceil(dist / 3));
+    for (let i = 0; i < steps; i++) {
+      const nx = this.player.x + (vx * dist) / steps;
+      const ny = this.player.y + (vy * dist) / steps;
+      if (vx && foot(nx, this.player.y)) this.player.x = nx;
+      if (vy && foot(this.player.x, ny)) this.player.y = ny;
+    }
 
     if (vx || vy) {
       if (Math.abs(vx) > Math.abs(vy)) {
         this.facing = "side";
         this.flip = vx < 0;
       } else this.facing = vy > 0 ? "down" : "up";
-      this.player.setFlipX(this.facing === "side" && this.flip);
       this.player.play(`walk_${this.facing}`, true);
+      // Footprints in the sand
+      if (this.tileAt(this.player.x, this.player.y - 2).t === T.Sand && Math.hypot(this.player.x - this.lastStep.x, this.player.y - this.lastStep.y) > 7) {
+        this.lastStep = { x: this.player.x, y: this.player.y };
+        const step = this.add.image(this.player.x + (Math.random() < 0.5 ? -2 : 2), this.player.y - 1, "step").setDepth(1.5);
+        this.tweens.add({ targets: step, alpha: 0, delay: 2500, duration: 1500, onComplete: () => step.destroy() });
+      }
     } else {
       this.player.anims.stop();
       this.player.setTexture(`player_${this.facing}_0`);
     }
-    this.player.setDepth(10 + Math.floor((this.player.y - 1) / TILE) + 0.5);
+    this.syncPlayer();
 
     const t = this.target();
     hud.setPrompt(this.promptFor(t));
-    const dockEnd = getIsland(this.islandId).dockEnd;
+    const island = getIsland(this.islandId);
+    const dockEnd = island.dockEnd;
     hud.setAtDock(Math.abs(this.player.x - (dockEnd.x * TILE + 8)) < 14 && Math.abs(this.player.y - 4 - dockEnd.y * TILE) < 24);
-    if (t?.kind === "node") {
-      this.marker.setPosition(t.node.x * TILE + 8, t.node.y * TILE - 10 + Math.sin(this.time.now / 200) * 1.5).setVisible(true);
+    hud.setNearFire(g.campfires.some((f) => f.island === this.islandId && Math.hypot(f.x * TILE + 8 - this.player.x, f.y * TILE + 10 - this.player.y) < 30));
+    if (t && t.kind !== "dock" && t.kind !== "trader") {
+      const at =
+        t.kind === "node"
+          ? { x: t.node.x * TILE + 8, y: t.node.y * TILE + 8 }
+          : t.kind === "crab"
+            ? { x: t.crab.spr.x, y: t.crab.spr.y - 4 }
+            : t.kind === "fish"
+              ? { x: t.fish.spr.x, y: t.fish.spr.y }
+              : t.kind === "dig"
+                ? { x: island.dig.x * TILE + 8, y: island.dig.y * TILE + 8 }
+                : this.facingPoint();
+      this.marker.setPosition(at.x, at.y).setVisible(true);
     } else this.marker.setVisible(false);
 
     const tapAct = hud.acts !== this.seenActs;
@@ -345,16 +836,22 @@ export class IslandScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(k.F) || tapFire) {
       const tx = Math.floor((this.player.x + (this.facing === "side" ? (this.flip ? -16 : 16) : 0)) / TILE);
       const ty = Math.floor((this.player.y - 4 + (this.facing === "down" ? 16 : this.facing === "up" ? -16 : 0)) / TILE);
-      const tile = getIsland(this.islandId).tiles[ty]?.[tx];
+      const tile = island.tiles[ty]?.[tx];
       if (!count(g.inventory, "campfire_kit")) g.say("Craft a campfire kit first (5 wood, 3 stone).", "bad");
       else if (tile !== T.Sand && tile !== T.Grass) g.say("Build the fire on open sand or grass.", "bad");
       else if (this.solid.has(`${tx},${ty}`)) g.say("Something is in the way.", "bad");
       else g.placeCampfire(tx, ty);
     }
   }
+
+  private syncPlayer() {
+    this.player.setFlipX(this.facing === "side" && this.flip);
+    this.player.setDepth(100 + this.player.y);
+    this.playerShadow.setPosition(this.player.x + 1, this.player.y - 1);
+  }
 }
 
-/** The crossing: the boat rides the swell for a few seconds, then lands on the next island. */
+/** The crossing: the boat rides the swell out of one harbour and into the next. */
 export class SailScene extends Phaser.Scene {
   constructor() {
     super("sail");
@@ -362,30 +859,51 @@ export class SailScene extends Phaser.Scene {
   create() {
     registerArt(this);
     const g = useGame.getState();
+    const from = g.sailing?.from ?? g.island;
+    const to = g.sailing?.to ?? 0;
+    for (let f = 0; f < 4; f++) if (!this.textures.exists(`sea_${f}`)) this.textures.addCanvas(`sea_${f}`, paintSeaTile(f));
+    for (const id of [from, to]) if (!this.textures.exists(`thumb_${id}`)) this.textures.addCanvas(`thumb_${id}`, islandThumb(id));
+    islandArt(to);
     const cam = this.cameras.main;
-    const W = cam.width / ZOOM;
-    const H = cam.height / ZOOM;
-    cam.setZoom(ZOOM).centerOn(W / 2, H / 2);
-    const sea = this.add.tileSprite(0, 0, W * 2, H * 2, "t_deep_1").setOrigin(0);
-    const swell = this.add.tileSprite(0, H * 0.55, W * 2, 16, "t_shallow_2").setOrigin(0).setAlpha(0.5);
-    const boat = this.add.image(W / 2, H / 2 + 6, BOAT_KEYS[Math.max(1, g.boat)]).setOrigin(0.5, 1);
-    const gull = this.add.image(W * 0.2, H * 0.25, "gull");
-    const dest = ISLANDS[g.sailing?.to ?? 0];
+    const zoom = zoomFor(this.scale.width, this.scale.height);
+    cam.setZoom(zoom);
+    const W = Math.ceil(cam.width / zoom);
+    const H = Math.ceil(cam.height / zoom);
+    cam.centerOn(W / 2, H / 2);
+    const sea = this.add.tileSprite(0, 0, W + 2, H + 2, "sea_0").setOrigin(0);
+    const leave = this.add.image(W * 0.1, H * 0.5, `thumb_${from}`).setOrigin(1, 0.5);
+    const arrive = this.add.image(W + 200, H * 0.5, `thumb_${to}`).setOrigin(0, 0.5);
+    const boatKey = BOAT_KEYS[Math.max(1, g.boat)];
+    const boat = this.add.image(W / 2, H / 2 + 10, boatKey).setOrigin(0.5, 1).setDepth(10);
+    const wake = this.add.particles(0, 0, "splash", { speedX: { min: -70, max: -40 }, speedY: { min: -6, max: 6 }, lifespan: 900, frequency: 60, alpha: { start: 0.9, end: 0 } }).setDepth(9);
+    const gull = this.add.sprite(W * 0.2, H * 0.22, "gull_0").play("gull_fly").setDepth(20);
+    const gullShadow = this.add.image(0, 0, "shadow_8").setAlpha(0.2).setDepth(5);
+    const dest = ISLANDS[to];
     const label = this.add
-      .text(W / 2, H * 0.16, `Sailing to ${dest.name}`, { fontFamily: "Pixelify Sans, monospace", fontSize: "8px", color: PALETTE.C, resolution: 4 })
-      .setOrigin(0.5);
+      .text(W / 2, H * 0.12, `Sailing to ${dest.name}`, { fontFamily: FONT, fontSize: "8px", color: COL.flowerW, resolution: 4, stroke: COL.ink, strokeThickness: 2 })
+      .setOrigin(0.5)
+      .setDepth(30);
+    const storm = g.weather === "storm";
     const start = this.time.now;
-    this.events.on("update", () => {
+    const DUR = 4200;
+    const onUpdate = () => {
       const t = (this.time.now - start) / 1000;
-      sea.tilePositionX = t * 40;
-      swell.tilePositionX = t * 70;
-      boat.y = H / 2 + 6 + Math.sin(t * 3) * 1.5;
-      boat.rotation = Math.sin(t * 2.2) * 0.04;
-      gull.x = W * 0.2 + t * 18;
-      gull.y = H * 0.25 + Math.sin(t * 4) * 2;
-      label.setAlpha(Math.min(1, t));
-    });
-    this.time.delayedCall(4200, () => {
+      const u = Math.min(1, (this.time.now - start) / DUR);
+      sea.setTexture(`sea_${Math.floor(t * 6) % 4}`);
+      sea.tilePositionX = t * 46;
+      leave.x = W * 0.1 - t * 46;
+      arrive.x = W + 20 - Math.max(0, u - 0.45) * (W * 0.75);
+      boat.y = H / 2 + 10 + Math.sin(t * 3) * 1.5;
+      boat.rotation = Math.sin(t * 2.2) * (storm ? 0.08 : 0.035);
+      wake.setPosition(boat.x - boat.width / 2 + 4, boat.y - 3);
+      gull.x = W * 0.2 + t * 20;
+      gull.y = H * 0.22 + Math.sin(t * 4) * 2;
+      gullShadow.setPosition(gull.x + 6, gull.y + 40);
+      label.setAlpha(Math.min(1, t * 1.5));
+    };
+    this.events.on("update", onUpdate);
+    this.events.once("shutdown", () => this.events.off("update", onUpdate));
+    this.time.delayedCall(DUR, () => {
       useGame.getState().arrive();
       this.scene.start("island");
     });
@@ -397,7 +915,7 @@ export function makeConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
   return {
     type: Phaser.AUTO,
     parent,
-    backgroundColor: PALETTE.D,
+    backgroundColor: COL.abyss,
     pixelArt: true,
     roundPixels: true,
     scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },

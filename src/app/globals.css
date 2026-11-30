@@ -2,22 +2,33 @@
 
 /* Tokens: the 16-colour island palette from DESIGN.md and src/game/art.ts. */
 @theme {
-  --color-deep: #14365a;
-  --color-shallow: #2a74a8;
-  --color-foam: #bfe6f2;
-  --color-sand: #e8cf8f;
-  --color-sand-dry: #c9a965;
-  --color-palm: #5c9e3a;
-  --color-jungle: #2f6b35;
-  --color-bark: #6b4428;
-  --color-drift: #a5794a;
-  --color-rope: #d8b46a;
+  --color-abyss: #0d2a4a;
+  --color-deep: #14406b;
+  --color-mid: #1d5f93;
+  --color-shallow: #2a86b8;
+  --color-lagoon: #45b3c9;
+  --color-foam: #e4f7f6;
+  --color-sand: #e3c788;
+  --color-sand-light: #f0dca6;
+  --color-sand-dry: #cdaa6c;
+  --color-palm: #4b8c3a;
+  --color-leaf: #74b848;
+  --color-jungle: #1f4a2a;
+  --color-bark-deep: #3a2414;
+  --color-bark: #5c3a20;
+  --color-bark-light: #86582f;
+  --color-drift: #a7774a;
+  --color-drift-light: #cfa06a;
+  --color-rope: #d6b06a;
   --color-cloth: #efe6cf;
-  --color-rock: #7d7f86;
-  --color-iron: #4b5563;
+  --color-cloth-dark: #c4b894;
+  --color-rock: #7e838f;
+  --color-iron: #585c68;
   --color-sunset: #f08a3c;
+  --color-flame: #ffd25e;
   --color-coral: #e0565b;
-  --color-ink: #151a24;
+  --color-ink: #121620;
+  --color-night: #0a1430;
 
   --font-pixel: "Pixelify Sans Variable", ui-monospace, monospace;
 }
@@ -37,14 +48,19 @@ canvas {
   image-rendering: pixelated;
 }
 
+@layer components {
 /* Driftwood plank panel with rope lashing at the corners and a hard pixel shadow. */
 .plank {
   position: relative;
   background:
-    repeating-linear-gradient(180deg, transparent 0 22px, rgba(107, 68, 40, 0.55) 22px 24px),
+    repeating-linear-gradient(180deg, transparent 0 21px, var(--color-bark-light) 21px 22px, var(--color-bark) 22px 24px),
+    repeating-linear-gradient(90deg, transparent 0 37px, rgba(58, 36, 20, 0.18) 37px 38px),
     var(--color-drift);
-  border: 3px solid var(--color-bark);
-  box-shadow: 4px 4px 0 var(--color-ink);
+  border: 3px solid var(--color-bark-deep);
+  box-shadow:
+    inset 2px 2px 0 var(--color-drift-light),
+    inset -2px -2px 0 var(--color-bark),
+    4px 4px 0 var(--color-ink);
   color: var(--color-ink);
 }
 .plank::before,
@@ -68,7 +84,29 @@ canvas {
 .cloth {
   background: var(--color-cloth);
   border: 2px solid var(--color-bark);
+  box-shadow: inset 0 -2px 0 var(--color-cloth-dark);
   color: var(--color-ink);
+}
+
+/* Stat bar: a sunk slot with a segmented fill. */
+.bar {
+  position: relative;
+  height: 12px;
+  border: 2px solid var(--color-ink);
+  background: var(--color-bark-deep);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.2);
+  transition: width 240ms steps(4);
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(18, 22, 32, 0.45) 9px 10px);
 }
 
 /* Painted board buttons. */
@@ -80,14 +118,19 @@ canvas {
   min-height: 40px;
   padding: 6px 14px;
   border: 3px solid var(--color-ink);
-  box-shadow: 3px 3px 0 var(--color-ink);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -3px 0 rgba(18, 22, 32, 0.28),
+    3px 3px 0 var(--color-ink);
   font-weight: 600;
   transition-property: transform, box-shadow, background-color;
   transition-duration: 80ms;
 }
 .board:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--color-ink);
+  box-shadow:
+    inset 0 3px 0 rgba(18, 22, 32, 0.28),
+    0 0 0 var(--color-ink);
 }
 .board:disabled {
   opacity: 0.55;
@@ -100,12 +143,19 @@ canvas {
 .board-sun:hover:not(:disabled) {
   background: #f6a15c;
 }
+.board-flame {
+  background: var(--color-flame);
+  color: var(--color-ink);
+}
+.board-flame:hover:not(:disabled) {
+  background: #ffe08a;
+}
 .board-sea {
   background: var(--color-shallow);
   color: var(--color-cloth);
 }
 .board-sea:hover:not(:disabled) {
-  background: #3584ba;
+  background: #3596c9;
 }
 .board-cloth {
   background: var(--color-cloth);
@@ -114,14 +164,30 @@ canvas {
 .board-cloth:hover:not(:disabled) {
   background: #fff6df;
 }
+}
 
 :focus-visible {
   outline: 3px solid var(--color-sunset);
   outline-offset: 2px;
 }
 
+/* Hurt: a coral frame that fades out. */
+@keyframes hurt {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.hurt {
+  animation: hurt 420ms steps(6) forwards;
+  box-shadow: inset 0 0 0 10px var(--color-coral);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .board {
+  .board,
+  .bar > span {
     transition: none;
   }
 }

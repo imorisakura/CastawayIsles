@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { prepareArt } from "@/game/art";
 import { getIsland } from "@/game/world";
@@ -7,7 +8,7 @@ import { hasSave, useGame } from "@/game/store";
 import { ISLANDS } from "@/game/data";
 import { shortAddress } from "@/lib/solana/config";
 import { useWallet } from "@/lib/wallet/context";
-import { TitleScene } from "./TitleScene";
+import { Diorama } from "./landing/Diorama";
 import { Sprite } from "./ui";
 
 const STEPS = ["Unpacking the sea chart", "Launching the game engine", "Painting the islands", "Shaping the shorelines", "Checking your wallet"];
@@ -65,11 +66,14 @@ export function TitleScreen({ onPhaser }: { onPhaser: (mod: typeof import("@/gam
 
   return (
     <div className="fixed inset-0 z-20 overflow-y-auto">
-      <TitleScene artReady={artReady} />
+      {artReady ? <Diorama className="fixed inset-0" /> : <div className="fixed inset-0 bg-abyss" />}
       <div className="relative flex min-h-full flex-col items-center justify-between px-4 py-8 sm:py-12">
+        <Link href="/" className="board board-cloth !min-h-9 absolute top-3 left-3 text-xs">
+          Harbour
+        </Link>
         <div className="text-center">
           <h1 className="text-5xl font-bold tracking-tight text-cloth [text-shadow:4px_4px_0_var(--color-ink)] sm:text-7xl">Castaway Isles</h1>
-          <p className="mt-3 text-lg text-sand [text-shadow:2px_2px_0_var(--color-ink)]">Survive four islands. Build a boat. Sail home.</p>
+          <p className="mt-3 inline-block bg-ink/80 px-3 py-1 text-lg text-sand-light">Survive four islands. Build a boat. Sail home.</p>
         </div>
 
         <div className="flex w-full flex-col items-center gap-6 sm:items-end sm:pr-[4vw]">

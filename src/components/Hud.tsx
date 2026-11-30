@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { DAY_SECONDS, ISLANDS, BOATS } from "@/game/data";
+import { DAY_SECONDS, ISLANDS, BOATS, WEATHER } from "@/game/data";
 import { useHud } from "@/game/hud";
 import { isNight, progressOf, useGame, type Panel } from "@/game/store";
 import { TASKS, periodOf } from "@/game/tasks";
@@ -30,6 +30,8 @@ export function Hud() {
   const panel = useGame((s) => s.panel);
   const setPanel = useGame((s) => s.setPanel);
   const sailing = useGame((s) => s.sailing);
+  const weather = useGame((s) => s.weather);
+  const hurtAt = useHud((s) => s.hurtAt);
   const tally = useGame((s) => s.tally);
   const claims = useGame((s) => s.claims);
   const wallet = useWallet();
@@ -64,6 +66,7 @@ export function Hud() {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 p-3 text-sm">
+      {hurtAt > 0 && <div key={hurtAt} className="hurt pointer-events-none fixed inset-0" aria-hidden="true" />}
       <div className="flex items-start justify-between gap-3">
         <div className="plank pointer-events-auto w-56 p-3 pt-4">
           <ul className="space-y-1.5">
@@ -74,8 +77,8 @@ export function Hud() {
                 <li key={s.key} className="flex items-center gap-2" title={s.label}>
                   <Sprite name={s.icon} size={18} />
                   <span className="w-12 font-semibold">{s.label}</span>
-                  <span className="relative h-3 flex-1 border-2 border-ink bg-ink/60">
-                    <span className="absolute inset-y-0 left-0" style={{ width: `${v}%`, background: s.color }} />
+                  <span className="bar flex-1">
+                    <span style={{ width: `${v}%`, background: s.color }} />
                   </span>
                   <span className={`w-7 text-right tabular-nums ${low ? "font-bold text-coral" : ""}`}>{v}</span>
                 </li>
@@ -87,8 +90,9 @@ export function Hud() {
           <div className="plank pointer-events-auto p-2 px-3 pt-3 text-right">
             <p className="font-bold">{ISLANDS[island].name}</p>
             <p className="tabular-nums">
-              Day {day}, {String(hour).padStart(2, "0")}:00 {night ? "night" : ""}
+              Day {day}, {String(hour).padStart(2, "0")}:00{night ? ", night" : ""}
             </p>
+            <p className={weather === "storm" ? "font-bold text-[#8a1f24]" : ""}>{WEATHER[weather].label}</p>
             <p>Boat: {BOATS[boat]}</p>
           </div>
           <WalletChip />

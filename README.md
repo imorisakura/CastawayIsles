@@ -1,6 +1,9 @@
 # Castaway Isles
 
-A 2D pixel survival game. You wash up on Wreck Cay with nothing. Gather driftwood, fiber and stone, craft an axe and a raft, then sail island to island, upgrading to a sailboat and an outrigger, until you can light the beacon on Beacon Isle and get rescued.
+A 2D pixel survival game. You wash up on Wreck Cay with nothing. Gather driftwood, fiber and stone, craft an axe and a raft, fend off the crabs, then sail island to island, upgrading to a sailboat and an outrigger, until you can light the beacon on Beacon Isle and get rescued.
+
+- `/` is the dApp: a live diorama of the island, on-chain stats and activity from the game pool, the islands, the market, rewards, the starter faucet and the RLO token.
+- `/play` is the game.
 
 Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana devnet**. RLO has no monetary value.
 
@@ -9,7 +12,7 @@ Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana
 | Key | Action |
 | --- | --- |
 | WASD / arrows | Move |
-| E | Gather, drink, talk to Marlo, use the dock, rest at a campfire |
+| E / Space | Gather, drink, strike a crab, spear a fish, dig, talk to Marlo, use the dock, rest at a campfire |
 | F | Build a campfire (needs a campfire kit) |
 | I / Tab | Pack |
 | C | Craft |
@@ -17,7 +20,18 @@ Marlo the trader sells supplies for **RLO**, a Token-2022 test token on **Solana
 | T | Tasks and rewards |
 | Esc | Close panel |
 
-Progress: stone axe, then raft to Palm Atoll, sail and sailboat to Iron Reef, pickaxe for iron, outrigger to Beacon Isle, light the beacon. Watch food, water and energy. Nights are dark; campfires help.
+On a phone, a stick and Act and Fire buttons replace the keys.
+
+Progress: stone axe, then raft to Palm Atoll, sail and sailboat to Iron Reef, pickaxe for iron, outrigger to Beacon Isle, light the beacon.
+
+What tries to stop you (Normal difficulty):
+
+- **Hunger, water and energy** drain all the time. Raw fish and crab meat can make you sick (40% and 35%); cook them beside a campfire.
+- **Crabs** wander the beaches. By day they only fight back; after dark they hunt. Strike them (a spear or an axe hits twice as hard) for crab meat.
+- **Weather** is rolled each dawn: rain halves thirst but tires you, storms keep every boat in harbour and wash two crates ashore when they pass.
+- **Nights** are dark. Campfires, the lit beacon and Marlo's lantern push the dark back.
+
+Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
 
 ## Tasks and rewards
 

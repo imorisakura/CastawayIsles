@@ -16,7 +16,13 @@ export type ItemId =
   | "ration"
   | "sail"
   | "compass"
-  | "campfire_kit";
+  | "campfire_kit"
+  | "fishing_spear"
+  | "shovel"
+  | "raw_fish"
+  | "grilled_fish"
+  | "crab_meat"
+  | "cooked_crab";
 
 export interface ItemDef {
   id: ItemId;
@@ -24,6 +30,8 @@ export interface ItemDef {
   desc: string;
   /** Eating or drinking it restores these stats. */
   food?: { hunger?: number; thirst?: number; health?: number };
+  /** Chance that eating it raw makes you sick. */
+  risk?: number;
 }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
@@ -43,6 +51,12 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   sail: { id: "sail", name: "Sail", desc: "Needed for the sailboat." },
   compass: { id: "compass", name: "Compass", desc: "Halves what each sea crossing costs you." },
   campfire_kit: { id: "campfire_kit", name: "Campfire kit", desc: "Place it to rest through the night." },
+  fishing_spear: { id: "fishing_spear", name: "Fishing spear", desc: "Spear fish in the shallows. Also hits harder." },
+  shovel: { id: "shovel", name: "Shovel", desc: "Digs up buried treasure on the beach." },
+  raw_fish: { id: "raw_fish", name: "Raw fish", desc: "Cook it at a campfire. Risky raw.", food: { hunger: 12 }, risk: 0.4 },
+  grilled_fish: { id: "grilled_fish", name: "Grilled fish", desc: "A proper meal.", food: { hunger: 42, health: 6 } },
+  crab_meat: { id: "crab_meat", name: "Crab meat", desc: "Cook it at a campfire. Risky raw.", food: { hunger: 10 }, risk: 0.35 },
+  cooked_crab: { id: "cooked_crab", name: "Cooked crab", desc: "Sweet and filling.", food: { hunger: 32, health: 10 } },
 };
 
 export type NodeKind = "palm" | "driftwood" | "bush" | "rock" | "ore" | "crate" | "spring";
@@ -83,6 +97,8 @@ export interface Recipe {
   needsBoat?: number;
   /** Only craftable on this island. */
   island?: number;
+  /** Has to be made beside a campfire. */
+  needsFire?: boolean;
   desc: string;
 }
 
@@ -90,6 +106,10 @@ export const RECIPES: Recipe[] = [
   { id: "rope", makes: "rope", label: "Rope", needs: { fiber: 3 }, desc: "Twist fiber into rope." },
   { id: "stone_axe", makes: "stone_axe", label: "Stone axe", needs: { wood: 2, stone: 2, fiber: 1 }, desc: "Fell palm trees for wood." },
   { id: "campfire_kit", makes: "campfire_kit", label: "Campfire kit", needs: { wood: 5, stone: 3 }, desc: "Rest through the night." },
+  { id: "fishing_spear", makes: "fishing_spear", label: "Fishing spear", needs: { wood: 2, stone: 1, rope: 1 }, desc: "Catch fish in the shallows." },
+  { id: "shovel", makes: "shovel", label: "Shovel", needs: { wood: 3, stone: 2, rope: 1 }, desc: "Dig where the beach is marked." },
+  { id: "grill_fish", makes: "grilled_fish", label: "Grill fish", needs: { raw_fish: 1 }, needsFire: true, desc: "Cook beside a campfire." },
+  { id: "cook_crab", makes: "cooked_crab", label: "Cook crab", needs: { crab_meat: 1 }, needsFire: true, desc: "Cook beside a campfire." },
   { id: "pickaxe", makes: "pickaxe", label: "Pickaxe", needs: { wood: 3, stone: 3, rope: 2 }, desc: "Mine iron ore on Iron Reef." },
   { id: "sail", makes: "sail", label: "Sail", needs: { cloth: 3, rope: 2 }, desc: "Cloth stitched to a rope frame." },
   { id: "raft", makes: "raft", label: "Raft", needs: { wood: 12, rope: 4 }, desc: "Reaches Palm Atoll." },
@@ -114,13 +134,19 @@ export interface IslandDef {
   nodes: Partial<Record<NodeKind, number>>;
   /** Ground mix. */
   jungle: number;
+  /** Crabs on the beaches. */
+  crabs: number;
+  /** Fish in the shallows. */
+  fish: number;
+  /** What the buried chest holds. */
+  treasure: Partial<Record<ItemId, number>>;
 }
 
 export const ISLANDS: IslandDef[] = [
-  { id: 0, name: "Wreck Cay", blurb: "Where the ship went down. Driftwood, rocks and crates on the sand.", seed: 11, needsBoat: 0, crossing: 0, chart: { x: 16, y: 70 }, nodes: { palm: 14, driftwood: 9, bush: 8, rock: 8, crate: 5, spring: 1 }, jungle: 0.15 },
-  { id: 1, name: "Palm Atoll", blurb: "A ring of palms and berry bushes. Plenty of fiber for rope.", seed: 29, needsBoat: 1, crossing: 12, chart: { x: 40, y: 38 }, nodes: { palm: 22, driftwood: 5, bush: 14, rock: 5, crate: 2, spring: 1 }, jungle: 0.35 },
-  { id: 2, name: "Iron Reef", blurb: "Dark rock and iron ore. Bring a pickaxe.", seed: 47, needsBoat: 2, crossing: 18, chart: { x: 66, y: 66 }, nodes: { palm: 8, driftwood: 4, bush: 5, rock: 10, ore: 10, crate: 2, spring: 1 }, jungle: 0.05 },
-  { id: 3, name: "Beacon Isle", blurb: "An old lighthouse on the shipping lane. Light it to be rescued.", seed: 83, needsBoat: 3, crossing: 26, chart: { x: 86, y: 22 }, nodes: { palm: 10, driftwood: 6, bush: 6, rock: 5, crate: 1, spring: 1 }, jungle: 0.25 },
+  { id: 0, name: "Wreck Cay", blurb: "Where the ship went down. Driftwood, rocks and crates on the sand.", seed: 11, needsBoat: 0, crossing: 0, chart: { x: 16, y: 70 }, nodes: { palm: 14, driftwood: 9, bush: 8, rock: 8, crate: 5, spring: 1 }, jungle: 0.15, crabs: 3, fish: 4, treasure: { rope: 3, ration: 2, cloth: 2 } },
+  { id: 1, name: "Palm Atoll", blurb: "A ring of palms and berry bushes. Plenty of fiber for rope.", seed: 29, needsBoat: 1, crossing: 12, chart: { x: 40, y: 38 }, nodes: { palm: 22, driftwood: 5, bush: 14, rock: 5, crate: 2, spring: 1 }, jungle: 0.35, crabs: 4, fish: 6, treasure: { cloth: 3, water_flask: 2, rope: 2 } },
+  { id: 2, name: "Iron Reef", blurb: "Dark rock and iron ore. Bring a pickaxe.", seed: 47, needsBoat: 2, crossing: 18, chart: { x: 66, y: 66 }, nodes: { palm: 8, driftwood: 4, bush: 5, rock: 10, ore: 10, crate: 2, spring: 1 }, jungle: 0.05, crabs: 6, fish: 4, treasure: { iron: 4, ration: 2 } },
+  { id: 3, name: "Beacon Isle", blurb: "An old lighthouse on the shipping lane. Light it to be rescued.", seed: 83, needsBoat: 3, crossing: 26, chart: { x: 86, y: 22 }, nodes: { palm: 10, driftwood: 6, bush: 6, rock: 5, crate: 1, spring: 1 }, jungle: 0.25, crabs: 5, fish: 5, treasure: { water_flask: 2, ration: 2, cloth: 2 } },
 ];
 
 /** Difficulty the economy and survival numbers are tuned for. */
@@ -162,3 +188,24 @@ export const RLO_DECIMALS = 6;
 export const DAY_SECONDS = 240;
 // Normal difficulty: full food lasts about 5.5 minutes, water about 4.5, energy about 7 (one day is 4).
 export const DECAY = { hunger: 100 / 330, thirst: 100 / 270, energy: 100 / 420 }; // per real second
+
+/* Threats, weather and skills (Normal difficulty) */
+
+export const CRAB = { hp: 2, damageDay: 4, damageNight: 7, cooldown: 1.4, sight: 64, speed: 28, respawn: 90 };
+
+export type Weather = "clear" | "rain" | "storm";
+export const WEATHER: Record<Weather, { label: string; chance: number; thirst: number; energy: number; note: string }> = {
+  clear: { label: "Clear", chance: 0.6, thirst: 1, energy: 1, note: "" },
+  rain: { label: "Rain", chance: 0.28, thirst: 0.5, energy: 1.2, note: "Rain: you catch water as it falls, but it is tiring." },
+  storm: { label: "Storm", chance: 0.12, thirst: 0.6, energy: 1.6, note: "Storm: the sea is too rough to sail. Crates may wash ashore after." },
+};
+
+export type Skill = "forage" | "survival" | "sea";
+export const SKILLS: Record<Skill, { label: string; perk: string; per: number }> = {
+  forage: { label: "Foraging", perk: "faster gathering", per: 0.07 },
+  survival: { label: "Survival", perk: "slower hunger and thirst", per: 0.05 },
+  sea: { label: "Seafaring", perk: "cheaper crossings", per: 0.08 },
+};
+/** XP needed for levels 2 to 5. */
+export const SKILL_XP = [30, 80, 160, 280];
+export const levelOf = (xp: number) => 1 + SKILL_XP.filter((n) => xp >= n).length;
