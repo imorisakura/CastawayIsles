@@ -194,8 +194,8 @@ export async function claimLock(pool: PublicKey, scope: string) {
   return { address, ix, used: async () => (await conn.getAccountInfo(address, "confirmed")) !== null };
 }
 
-/** True when a send failed because the claim's lock account already exists. */
-export const lockTaken = (e: unknown) => /already in use|AccountAlreadyInUse|custom program error: 0x0\b/i.test(String((e as Error)?.message ?? e) + JSON.stringify((e as { logs?: unknown })?.logs ?? ""));
+/** True when a send failed because the claim already happened: its lock account exists, or the identical transaction was already processed. */
+export const lockTaken = (e: unknown) => /already in use|AccountAlreadyInUse|custom program error: 0x0\b|already been processed/i.test(String((e as Error)?.message ?? e) + JSON.stringify((e as { logs?: unknown })?.logs ?? ""));
 
 export const claimedTasks = async (owner: PublicKey, mint: PublicKey) => (await readLedger(owner, mint)).tasks;
 
