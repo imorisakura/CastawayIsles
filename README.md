@@ -119,6 +119,16 @@ In the Privy dashboard: enable **Google** and **Wallet** login, set wallet chain
 
 Without `NEXT_PUBLIC_PRIVY_APP_ID` the game falls back to a devnet test wallet kept in this browser, clearly labeled as such.
 
+## Security model
+
+- **Keys**: the pool key lives only in the server env (`TREASURY_SECRET_KEY`, never `NEXT_PUBLIC_`); `src/lib/solana/server.ts` imports `server-only` so it can never be bundled for the browser. Wallets only sign in the browser; the server builds and sends every transaction.
+- **Once-only payouts** (faucet, tasks, hidden gems) are enforced on chain: each payout creates a lock account derived from the pool and the claim (`claimLock`) in the same transaction, so a repeat or a race across server instances fails as a whole.
+- **Ledger reads** only count memos from transactions the pool paid for, so nobody can block a wallet by sending it fake memos.
+- **Purchases** are built and pre-signed by the server, bound to an HMAC order token and the message hash; anything else is rejected before sending.
+- **Limits**: per-connection rate limits use Vercel's own client IP headers; the faucet stops before the pool's SOL falls under a 2 SOL reserve kept for game fees; read endpoints are rate limited and cached; request bodies are capped at 4 KB.
+- **Headers**: no framing (clickjacking), `nosniff`, a strict referrer policy and HSTS.
+- **Known limits**: progress is played in the browser, so the server cannot prove a task or a gem was really earned; anyone can make new wallets. Rewards are devnet test tokens with no value, and the reserve keeps the game running if someone farms them.
+
 ## Stack
 
 Next.js 16, React 19, Phaser 3, Zustand, Tailwind 4, `@solana/web3.js`, `@solana/spl-token` (Token-2022), Privy. All art is procedural pixel art drawn from code.

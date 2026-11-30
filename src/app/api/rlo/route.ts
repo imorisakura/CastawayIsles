@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { SHOP } from "@/game/data";
-import { balanceOf, conn, getMint, getTreasury, json, parseOwner, readLedger, stockLeft, UNIT } from "@/lib/solana/server";
+import { balanceOf, cached, clientIp, conn, getMint, getTreasury, json, parseOwner, rateLimited, readLedger, stockLeft, UNIT } from "@/lib/solana/server";
 
 /**
  * RLO status and, for a wallet: RLO and SOL balances, the starter faucet claim and shop stock left.
@@ -15,8 +15,9 @@ export async function GET(req: Request) {
   const base = { configured: !!(mint && treasury), mint: mint?.toBase58() ?? null, treasury: treasury?.publicKey.toBase58() ?? null, cluster: "devnet" };
   const empty = { balance: null, sol: null, faucet: null, stock: null };
   if (!mint || !owner) return json({ ...base, ...empty });
+  if (rateLimited(`rlo:${clientIp(req)}`, 90, 60_000)) return json({ ...base, ...empty, error: "Too many requests." }, 429);
   try {
-    const [raw, lamports, ledger] = await Promise.all([balanceOf(owner, mint), conn.getBalance(owner, "confirmed"), readLedger(owner, mint)]);
+    const [raw, lamports, ledger] = await cached(`rlo:${owner.toBase58()}`, 4000, () => Promise.all([balanceOf(owner, mint), conn.getBalance(owner, "confirmed"), readLedger(owner, mint)]));
     return json({
       ...base,
       balance: Number(raw) / Number(UNIT),
@@ -25,6 +26,7 @@ export async function GET(req: Request) {
       stock: Object.fromEntries(SHOP.map((s) => [s.id, stockLeft(ledger, s)])),
     });
   } catch (e) {
-    return json({ ...base, ...empty, error: (e as Error).message }, 502);
+    console.error("rlo", e);
+    return json({ ...base, ...empty, error: "Devnet did not answer." }, 502);
   }
 }

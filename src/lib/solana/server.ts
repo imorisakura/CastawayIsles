@@ -3,10 +3,11 @@
  * development only, .secrets/treasury.json written by scripts/deploy-rlo.mjs) and never reaches the browser.
  * Confirmation polls over HTTP so it works without WebSockets (serverless, proxies).
  */
+import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Connection, Keypair, PublicKey, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import bs58 from "bs58";
 import { RLO_DECIMALS } from "@/game/data";
@@ -143,12 +144,17 @@ export interface Ledger {
 export async function readLedger(owner: PublicKey, mint: PublicKey, today = new Date().toISOString().slice(0, 10)): Promise<Ledger> {
   const out: Ledger = { tasks: {}, faucet: null, shopToday: {}, shopEver: {} };
   const sigs = await conn.getSignaturesForAddress(ata(owner, mint), { limit: 1000 }, "confirmed");
-  for (const s of sigs) {
-    if (s.err || !s.memo) continue;
-    const task = s.memo.match(CLAIM_MEMO_RE);
+  const hits = sigs.filter((s) => !s.err && s.memo && s.memo.includes("castaway:"));
+  // Anyone can send a transaction to a token account with any memo, so only count the ones the pool paid for.
+  const pool = getTreasury();
+  const ok = pool ? await paidByPool(hits.map((s) => s.signature), pool.publicKey) : new Set<string>();
+  for (const s of hits) {
+    if (!ok.has(s.signature)) continue;
+    const memo = s.memo!;
+    const task = memo.match(CLAIM_MEMO_RE);
     if (task) out.tasks[`${task[1]}|${task[2]}`] ??= s.signature;
-    if (s.memo.includes(FAUCET_MEMO)) out.faucet ??= s.signature;
-    const shop = s.memo.match(SHOP_MEMO_RE);
+    if (memo.includes(FAUCET_MEMO)) out.faucet ??= s.signature;
+    const shop = memo.match(SHOP_MEMO_RE);
     if (shop) {
       out.shopEver[shop[1]] = (out.shopEver[shop[1]] ?? 0) + 1;
       if (shop[2] === today) out.shopToday[shop[1]] = (out.shopToday[shop[1]] ?? 0) + 1;
@@ -156,6 +162,40 @@ export async function readLedger(owner: PublicKey, mint: PublicKey, today = new 
   }
   return out;
 }
+
+const payerCache = new Map<string, boolean>();
+/** Signatures (of those given) whose fee payer is the pool. Results are cached: history never changes. */
+export async function paidByPool(signatures: string[], pool: PublicKey) {
+  const need = signatures.filter((s) => !payerCache.has(s));
+  for (let i = 0; i < need.length; i += 50) {
+    const batch = need.slice(i, i + 50);
+    const txs = await conn.getTransactions(batch, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    txs.forEach((tx, j) => {
+      if (!tx) return; // not visible yet: decide next time
+      payerCache.set(batch[j], tx.transaction.message.staticAccountKeys[0].equals(pool));
+    });
+  }
+  if (payerCache.size > 20_000) payerCache.clear();
+  return new Set(signatures.filter((s) => payerCache.get(s)));
+}
+
+/**
+ * On-chain once-only lock. Each payout creates a tiny system account at an address derived from
+ * the pool and the claim scope, in the same transaction as the transfer. Solana refuses to create
+ * an account that exists, so a second payout for the same scope fails as a whole, no matter how
+ * many server instances race.
+ */
+let rent0: number | null = null;
+export async function claimLock(pool: PublicKey, scope: string) {
+  const seed = createHash("sha256").update(scope).digest("hex").slice(0, 32);
+  const address = await PublicKey.createWithSeed(pool, seed, SystemProgram.programId);
+  rent0 ??= await conn.getMinimumBalanceForRentExemption(0);
+  const ix = SystemProgram.createAccountWithSeed({ fromPubkey: pool, basePubkey: pool, seed, newAccountPubkey: address, lamports: rent0, space: 0, programId: SystemProgram.programId });
+  return { address, ix, used: async () => (await conn.getAccountInfo(address, "confirmed")) !== null };
+}
+
+/** True when a send failed because the claim's lock account already exists. */
+export const lockTaken = (e: unknown) => /already in use|AccountAlreadyInUse|custom program error: 0x0\b/i.test(String((e as Error)?.message ?? e) + JSON.stringify((e as { logs?: unknown })?.logs ?? ""));
 
 export const claimedTasks = async (owner: PublicKey, mint: PublicKey) => (await readLedger(owner, mint)).tasks;
 
@@ -177,4 +217,47 @@ export function rateLimited(key: string, limit: number, windowMs: number) {
   return false;
 }
 
-export const clientIp = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
+/**
+ * The caller's IP for rate limits. Vercel sets x-vercel-forwarded-for and x-real-ip itself; a
+ * client-supplied x-forwarded-for is only trusted as a last resort (local development).
+ */
+export const clientIp = (req: Request) =>
+  req.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() ||
+  req.headers.get("x-real-ip")?.trim() ||
+  (process.env.VERCEL ? "unknown" : req.headers.get("x-forwarded-for")?.split(",")[0].trim()) ||
+  "local";
+
+/** Reads a small JSON body; anything over 4 KB or not JSON reads as empty. */
+export async function readJson<T>(req: Request): Promise<Partial<T>> {
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > 4096) return {};
+  const text = await req.text().catch(() => "");
+  if (text.length > 4096) return {};
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Partial<T>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Short in-memory cache for read endpoints, so repeated polling does not hammer the RPC. */
+const memo = new Map<string, { at: number; v: Promise<unknown> }>();
+export function cached<T>(key: string, ms: number, fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.v as Promise<T>;
+  const v = fn();
+  memo.set(key, { at: Date.now(), v });
+  v.catch(() => memo.delete(key));
+  if (memo.size > 5000) memo.clear();
+  return v;
+}
+
+/** Drops cached reads for a wallet after something changed its balance or claims. */
+export const forget = (owner: string) => {
+  memo.delete(`rlo:${owner}`);
+  memo.delete(`tasks:${owner}`);
+};
+
+/** SOL the pool keeps for transaction fees; the faucet never dips below it. */
+export const POOL_SOL_RESERVE = 2;

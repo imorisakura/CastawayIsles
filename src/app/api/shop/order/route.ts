@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { createTransferCheckedInstruction } from "@solana/spl-token";
 import { MemoProgramIx } from "@/lib/solana/memo";
 import { RLO_DECIMALS, SHOP } from "@/game/data";
-import { TOKEN_PROGRAM, UNIT, ata, balanceOf, buildTx, getMint, getTreasury, hashMessage, json, parseOwner, readLedger, shopMemo, signOrder, stockLeft } from "@/lib/solana/server";
+import { TOKEN_PROGRAM, UNIT, ata, balanceOf, buildTx, clientIp, getMint, getTreasury, hashMessage, json, parseOwner, rateLimited, readJson, readLedger, shopMemo, signOrder, stockLeft } from "@/lib/solana/server";
 
 /**
  * Builds the purchase transaction: the player's RLO goes to the treasury, the treasury pays the
@@ -14,10 +14,11 @@ export async function POST(req: Request) {
   const mint = getMint();
   const treasury = getTreasury();
   if (!mint || !treasury) return json({ error: "RLO is not deployed on this server yet." }, 503);
-  const body = (await req.json().catch(() => ({}))) as { owner?: string; shopId?: string };
+  const body = await readJson<{ owner: string; shopId: string }>(req);
   const owner = parseOwner(body.owner);
   const item = SHOP.find((s) => s.id === body.shopId);
   if (!owner || !item) return json({ error: "Unknown wallet or item." }, 400);
+  if (rateLimited(`order:${clientIp(req)}`, 40, 10 * 60_000)) return json({ error: "Too many orders. Try again in a few minutes." }, 429);
   const amount = BigInt(item.price) * UNIT;
   try {
     const today = new Date().toISOString().slice(0, 10);
