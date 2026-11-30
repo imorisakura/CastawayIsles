@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useWallet } from "@/lib/wallet/context";
+import { sfx } from "@/game/audio";
 
 export interface RloInfo {
   configured: boolean;
@@ -55,6 +56,7 @@ export function useRlo() {
       const d = await r.json();
       announceRlo();
       if (!r.ok) throw new Error(d.error ?? "Faucet failed");
+      sfx("coin");
       return d as { signature: string; sol: number; rlo: number };
     } finally {
       setBusy(null);
@@ -74,6 +76,7 @@ export function useRlo() {
         const done = await s.json();
         if (!s.ok) throw new Error(done.error ?? "Purchase failed");
         announceRlo();
+        sfx("coin");
         return done as { signature: string; item: string; qty: number };
       } finally {
         setBusy(null);

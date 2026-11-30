@@ -1,6 +1,7 @@
 import * as Phaser from "phaser";
 import { getArt, islandArt, islandIsReady, islandThumb, loadIsland } from "./art";
 import { FONT, hex, registerArt, zoomFor } from "./sceneKit";
+import { setMood, sfx } from "./audio";
 import { CRAB, DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
 import { COL, hash } from "./gfx/core";
 import { WATER_FRAMES, paintClouds, paintSeaTile } from "./gfx/terrain";
@@ -71,6 +72,8 @@ export class IslandScene extends Phaser.Scene {
   private chips!: Phaser.GameObjects.Particles.ParticleEmitter;
   private gulls: { spr: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Image; vx: number }[] = [];
   private lastStep = { x: 0, y: 0 };
+  private stepT = 0;
+  private workT = 0;
   private attackCd = 0;
   private islandId = -1;
   private unsub?: () => void;
@@ -371,6 +374,7 @@ export class IslandScene extends Phaser.Scene {
     this.entering = true;
     const g = useGame.getState();
     useHud.getState().setPrompt(null);
+    sfx("door");
     this.cameras.main.fadeOut(350, 7, 9, 13);
     this.cameras.main.once("camerafadeoutcomplete", () => {
       this.entering = false;
@@ -503,6 +507,7 @@ export class IslandScene extends Phaser.Scene {
         c.cd = CRAB.cooldown;
         const dmg = night ? CRAB.damageNight : CRAB.damageDay;
         g.hurt(dmg, `A crab pinches you. Health -${dmg}.`);
+        sfx("hurt");
         useHud.getState().setHurt();
         this.cameras.main.shake(120, 0.006);
         this.player.setTintFill(hex(COL.coral));
@@ -679,6 +684,7 @@ export class IslandScene extends Phaser.Scene {
         this.cameras.main.zoomTo(Math.max(1, this.cameras.main.zoom - 1), 900, "Sine.easeInOut", false, (_c: Phaser.Cameras.Scene2D.Camera, progress: number) => {
           if (progress === 1) this.time.delayedCall(2200, () => this.cameras.main.zoomTo(zoomFor(this.scale.width, this.scale.height), 900, "Sine.easeInOut"));
         });
+        sfx("fanfare");
         return g.reachSummit();
       case "gem": {
         const gs = this.gemSpr;
@@ -687,6 +693,7 @@ export class IslandScene extends Phaser.Scene {
         this.popText("Hidden gem!", gs.x, gs.y - 16, COL.lagoonLight);
         this.tweens.add({ targets: gs, y: gs.y - 14, alpha: 0, duration: 700, onComplete: () => gs.destroy() });
         this.gemSpr = undefined;
+        sfx("gem");
         return g.findGem();
       }
       case "crab":
@@ -720,6 +727,8 @@ export class IslandScene extends Phaser.Scene {
     this.attackCd = 0.45;
     const armed = count(g.inventory, "fishing_spear") || count(g.inventory, "steel_axe") || count(g.inventory, "stone_axe");
     c.hp -= armed ? 2 : 1;
+    sfx("whoosh");
+    sfx("hit");
     c.angry = true;
     this.player.play(`work_${this.facing}`, true);
     c.spr.setTintFill(hex(COL.white));
@@ -733,6 +742,7 @@ export class IslandScene extends Phaser.Scene {
       c.spr.setVisible(false);
       c.shadow.setVisible(false);
       c.respawnAt = Date.now() + CRAB.respawn * 1000;
+      sfx("pop");
       g.crabDefeated();
     }
   }
@@ -748,6 +758,8 @@ export class IslandScene extends Phaser.Scene {
         f.respawnAt = Date.now() + 40_000;
         this.popText("+1 raw fish", f.spr.x, f.spr.y - 6);
       } else f.flee = 2;
+      sfx("splash");
+      if (ok) sfx("pickup");
       g.catchFish(ok);
       return;
     }
@@ -759,6 +771,7 @@ export class IslandScene extends Phaser.Scene {
       const chest = this.add.image(x, y, "chest").setOrigin(0.5, 1).setDepth(100 + y);
       this.tweens.add({ targets: chest, y: y - 8, duration: 300, yoyo: true, hold: 900, onComplete: () => this.tweens.add({ targets: chest, alpha: 0, duration: 400, onComplete: () => chest.destroy() }) });
       this.popText("Sea chest!", x, y - 14, COL.flame);
+      sfx("chest");
       g.digTreasure();
       return;
     }
@@ -767,6 +780,7 @@ export class IslandScene extends Phaser.Scene {
     const kind = n.kind as NodeKind;
     const before = { ...g.inventory };
     g.harvest(n.id, kind);
+    sfx(NODES[kind].drink ? "drink" : "pickup");
     const after = useGame.getState().inventory;
     const got = (Object.keys(after) as (keyof typeof after)[]).filter((k) => (after[k] ?? 0) > (before[k] ?? 0)).map((k) => `+${(after[k] ?? 0) - (before[k] ?? 0)} ${ITEMS[k].name.toLowerCase()}`);
     const x = n.x * TILE + 8;
@@ -797,6 +811,7 @@ export class IslandScene extends Phaser.Scene {
     const night = isNight(g.clock);
     const storm = g.weather === "storm";
     const wet = g.weather !== "clear";
+    setMood(hud.sleep ? "sleep" : storm ? "storm" : night ? "night" : "day", g.weather);
 
     // Water and palms move faster in a storm.
     const wf = Math.floor(this.time.now / (storm ? 90 : 150)) % WATER_FRAMES;
@@ -867,7 +882,10 @@ export class IslandScene extends Phaser.Scene {
     this.rain.setPosition(view.x - 20, view.y - 10);
     this.rain.emitting = wet;
     if (wet) this.rain.frequency = storm ? 8 : 22;
-    if (storm && Math.random() < 0.0016) this.cameras.main.flash(140, 230, 240, 255);
+    if (storm && Math.random() < 0.0016) {
+      this.cameras.main.flash(140, 230, 240, 255);
+      this.time.delayedCall(250 + Math.random() * 900, () => sfx("thunder"));
+    }
     this.flies.setPosition(this.player.x, this.player.y);
     this.flies.emitting = darkness > 0.35 && !wet;
 
@@ -894,6 +912,13 @@ export class IslandScene extends Phaser.Scene {
         this.work.t += dt;
         hud.setProgress(Math.min(1, this.work.t / this.work.dur));
         this.player.play(`work_${this.facing}`, true);
+        this.workT += dt;
+        if (this.workT > 0.42) {
+          this.workT = 0;
+          const wt = this.work.target;
+          const k = wt.kind === "node" ? wt.node.kind : wt.kind;
+          sfx(k === "palm" ? "chop" : k === "rock" || k === "ore" ? "rock" : k === "dig" ? "dig" : k === "crate" ? "creak" : k === "fish" ? "whoosh" : "rustle");
+        }
         if (Math.random() < dt * 3 && this.work.target.kind === "node") {
           const n = this.work.target.node;
           this.burst(n.kind === "palm" ? "chip_wood" : n.kind === "rock" || n.kind === "ore" ? "chip_stone" : "chip_leaf", n.x * TILE + 8, n.y * TILE + 8, 2);
@@ -957,6 +982,12 @@ export class IslandScene extends Phaser.Scene {
     }
 
     if (vx || vy) {
+      this.stepT += dt * (Math.hypot(vx, vy) || 1);
+      if (this.stepT > 0.3) {
+        this.stepT = 0;
+        const under = this.tileAt(this.player.x, this.player.y - 2).t;
+        sfx(under === T.Sand ? "step_sand" : under === T.Dock ? "step_wood" : under === T.Trail || under === T.Cave ? "step_stone" : "step_grass");
+      }
       if (Math.abs(vx) > Math.abs(vy)) {
         this.facing = "side";
         this.flip = vx < 0;
@@ -1010,7 +1041,7 @@ export class IslandScene extends Phaser.Scene {
       if (!count(g.inventory, "campfire_kit")) g.say("Craft a campfire kit first (5 wood, 3 stone).", "bad");
       else if (tile !== T.Sand && tile !== T.Grass) g.say("Build the fire on open sand or grass.", "bad");
       else if (this.solid.has(`${tx},${ty}`)) g.say("Something is in the way.", "bad");
-      else g.placeCampfire(tx, ty);
+      else if (g.placeCampfire(tx, ty)) sfx("fire");
     }
   }
 
@@ -1028,6 +1059,8 @@ export class SailScene extends Phaser.Scene {
   }
   create() {
     registerArt(this);
+    setMood("sail");
+    sfx("horn");
     const g = useGame.getState();
     const from = g.sailing?.from ?? g.island;
     const to = g.sailing?.to ?? 0;

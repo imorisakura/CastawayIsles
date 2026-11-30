@@ -41,6 +41,10 @@ Every island has a **hut** a short walk from the dock, joined to the spring by a
 
 Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
 
+## Music and sound
+
+Everything you hear is synthesized live in the browser (Web Audio), no audio files. Music follows the mood: a bright marimba tune by day, soft pads at night, a tense pulse in storms, a droning echo in caves, a warm pluck in the hut and a shanty at sea. Under it: waves, birds, crickets, rain, wind and cave drips. Effects cover footsteps on sand, grass, wood and stone, chopping, mining, splashes, crabs, crafting, eating, coins, gems, doors, chests, sleep and waking, level-ups and thunder. **Music** and **Sound** switches sit in the HUD and on the title menu, and are remembered in the browser. Audio starts on your first click or key press.
+
 ## Tasks and rewards
 
 Open Tasks with T. Every reward is paid in devnet RLO from the game pool.

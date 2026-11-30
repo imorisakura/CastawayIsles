@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { EndScreen } from "@/components/EndScreen";
+import { AudioBoot } from "@/components/AudioToggles";
 import { GemFound } from "@/components/GemFound";
 import { SleepOverlay } from "@/components/SleepOverlay";
 import { GameView } from "@/components/GameView";
@@ -24,6 +25,7 @@ export default function Home() {
 
   return (
     <main className="h-dvh overflow-hidden">
+      <AudioBoot />
       <TitleScreen onPhaser={onPhaser} />
       {screen === "play" && mod && (
         <>
