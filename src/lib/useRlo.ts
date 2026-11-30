@@ -21,6 +21,9 @@ const b64 = {
   fromBytes: (u: Uint8Array) => btoa(String.fromCharCode(...u)),
 };
 
+/** Fired after anything changes a balance, so every balance on screen refreshes together. */
+export const announceRlo = () => window.dispatchEvent(new Event("castaway:rlo"));
+
 /** Balances, the once-per-wallet starter faucet and purchases for RLO (Solana devnet test token, no value). */
 export function useRlo() {
   const wallet = useWallet();
@@ -39,6 +42,9 @@ export function useRlo() {
 
   useEffect(() => {
     void refresh();
+    const on = () => void refresh();
+    window.addEventListener("castaway:rlo", on);
+    return () => window.removeEventListener("castaway:rlo", on);
   }, [refresh]);
 
   const claim = useCallback(async () => {
@@ -47,7 +53,7 @@ export function useRlo() {
     try {
       const r = await fetch("/api/faucet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ owner: wallet.address }) });
       const d = await r.json();
-      await refresh();
+      announceRlo();
       if (!r.ok) throw new Error(d.error ?? "Faucet failed");
       return d as { signature: string; sol: number; rlo: number };
     } finally {
@@ -67,7 +73,7 @@ export function useRlo() {
         const s = await fetch("/api/shop/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: b64.fromBytes(signed), order: order.order }) });
         const done = await s.json();
         if (!s.ok) throw new Error(done.error ?? "Purchase failed");
-        await refresh();
+        announceRlo();
         return done as { signature: string; item: string; qty: number };
       } finally {
         setBusy(null);

@@ -9,6 +9,7 @@ const enum K {
   Sand,
   Grass,
   Jungle,
+  Rock,
 }
 
 type RGB = [number, number, number];
@@ -26,6 +27,8 @@ const GRASS = [COL.grassDeep, COL.grassDark, COL.grass, COL.grassLight];
 const DRY = ["#4f6b2e", "#6b8a3a", "#8ea64a", "#aebf62"];
 const JUNGLE = [COL.jungleDeep, COL.jungle, COL.jungleLight, COL.grassDark];
 const BOTTOM = rgbOf("#d8c08c");
+/** Warm volcanic rock for the mountains. */
+const MOUNT = ["#2f2a27", "#4a423c", "#6a5f55", "#8f8273", "#b5a792", "#d6cab4"];
 
 /** Picks a stepped water colour from a continuous depth, with ordered dithering between steps. */
 function water(t: number, x: number, y: number) {
@@ -88,8 +91,9 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
 export async function paintIsland(island: Island, onProgress?: (p: number) => void): Promise<IslandArt> {
   const W = MAP_W * TILE;
   const H = MAP_H * TILE;
-  const { height, jungle, noise } = heightField(island.def);
+  const { height, jungle, noise, mount } = heightField(island.def);
   const hs = new Float32Array(W * H);
+  const ms = island.def.mountain ? new Float32Array(W * H) : null;
   const kind = new Uint8Array(W * H);
   const toTile = (p: number) => (p - 7.5) / TILE;
 
@@ -101,7 +105,10 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
       const i = py * W + px;
       hs[i] = h;
       const edge = h + (noise(fx * 1.7 + 9, fy * 1.7) - 0.5) * 0.03;
-      if (h < LEVEL.shore) kind[i] = K.Water;
+      const mv = ms ? mount(fx, fy) : 0;
+      if (ms) ms[i] = mv;
+      if (ms && h >= LEVEL.grass && mv > LEVEL.rock + (noise(fx * 2.3 + 50, fy * 2.3) - 0.5) * 0.08) kind[i] = K.Rock;
+      else if (h < LEVEL.shore) kind[i] = K.Water;
       else if (h < LEVEL.shore + 0.022) kind[i] = K.Wet;
       else if (edge < LEVEL.grass) kind[i] = K.Sand;
       else if (h > LEVEL.jungle && jungle(fx, fy)) kind[i] = K.Jungle;
@@ -113,7 +120,8 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
     }
   }
   const k = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? K.Water : kind[y * W + x]);
-  const land = (c: number) => c === K.Grass || c === K.Jungle;
+  const land = (c: number) => c === K.Grass || c === K.Jungle || c === K.Rock;
+  const msAt = (x: number, y: number) => (ms ? ms[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))] : 0);
   const hAt = (x: number, y: number) => hs[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
   // Light from the top left, from the height slope.
   const light = (px: number, py: number) => (hAt(px - 6, py - 6) - hAt(px + 6, py + 6)) * 4;
@@ -134,6 +142,21 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
     blot(n.x * TILE + 9, n.y * TILE + 14, big ? 9 : 10, big ? 4 : 5, n.kind === "driftwood" ? 0.2 : 0.32);
   }
   blot(island.hut.x * TILE + 9, island.hut.y * TILE + 15, 30, 9, 0.38);
+  // Shadow cast at the foot of mountain cliffs.
+  if (ms) {
+    for (let py = 1; py < H; py++) {
+      for (let px = 0; px < W; px++) {
+        const i = py * W + px;
+        if (kind[i] === K.Rock || kind[i] === K.Water) continue;
+        for (let d = 1; d <= 6; d++) {
+          if (py - d >= 0 && kind[i - d * W] === K.Rock) {
+            ao[i] = Math.max(ao[i], 0.45 * (1 - (d - 1) / 6));
+            break;
+          }
+        }
+      }
+    }
+  }
 
   // Worn paths in pixel space.
   const segs: [number, number, number, number][] = [];
@@ -180,6 +203,33 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
         const r = hash(px, py, 3);
         if (r < 0.01) col = COL.sandDark;
         else if (r > 0.995) col = COL.shell;
+      } else if (c === K.Rock) {
+        // How far down to the foot of the rock: a cliff face if close.
+        let face = 0;
+        for (let d = 1; d <= 9; d++) {
+          if (k(px, py + d) !== K.Rock) {
+            face = d;
+            break;
+          }
+        }
+        // Faces that rise toward the lower right face the sun in the upper left.
+        const lt = (msAt(px + 4, py + 4) - msAt(px - 4, py - 4)) * 9;
+        if (face) {
+          // Sheer face: vertical streaks, darker toward the foot.
+          const streak = hash(px, 0, 41) < 0.3 ? -0.1 : hash(px, 0, 43) < 0.2 ? 0.08 : 0;
+          col = ramp(MOUNT, 0.34 - (1 - face / 9) * 0.2 + streak + (py % 4 === 0 ? -0.04 : 0), px, py);
+        } else {
+          const b = ms ? ms[i] : 0;
+          const strata = Math.sin(b * 36 + noise(fx * 0.6, fy * 0.6) * 3) > 0.78 ? -0.14 : 0;
+          const crev = Math.abs(noise(fx * 1.4 + 300, fy * 1.4) - 0.5) < 0.025 ? -0.28 : 0;
+          const grain = (noise(fx * 3.1 + 7, fy * 3.1) - 0.5) * 0.28;
+          const t = 0.4 + Math.max(-0.45, Math.min(0.45, lt)) + (b - 0.6) * 0.22 + strata + crev + grain + (hash(px, py, 47) - 0.5) * 0.1;
+          col = ramp(MOUNT, t, px, py);
+          // Scrub clinging to sunny ledges: small dithered patches.
+          const moss = noise(fx * 1.6 + 80, fy * 1.6) - 0.7;
+          if (lt > 0.08 && b < 0.9 && moss > bayer(px, py) * 0.07) col = ramp([COL.leafDeep, COL.leafDark, COL.leaf], 0.35 + lt * 0.8 + (hash(px, py, 49) - 0.5) * 0.4, px, py);
+          if (k(px, py - 1) !== K.Rock) col = MOUNT[5];
+        }
       } else {
         const v = noise(fx * 0.7 + 50, fy * 0.7) - 0.5;
         const jg = c === K.Jungle;
@@ -263,6 +313,23 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
       // Pebbles and weed on the sea floor near shore
       put(x, y, toHex(shade(BOTTOM, 0.78)));
     }
+  }
+
+  // The cave mouth at the foot of the mountain.
+  if (island.cave) {
+    const cx = island.cave.x * TILE + 8;
+    const cy = island.cave.y * TILE + 15;
+    for (let y = cy - 16; y <= cy; y++) {
+      for (let x = cx - 10; x <= cx + 10; x++) {
+        const nx = (x - cx) / 9;
+        const ny = (y - cy) / 15;
+        const d = nx * nx + ny * ny;
+        if (y > cy || d > 1.35) continue;
+        if (d > 1) put(x, y, d > 1.2 ? MOUNT[1] : MOUNT[0]);
+        else put(x, y, d < 0.35 ? "#07090d" : d < 0.7 ? "#0f1218" : COL.ink);
+      }
+    }
+    for (let x = cx - 8; x <= cx + 8; x += 3) put(x, cy - 13 + (x % 2), MOUNT[3]);
   }
 
   // The dock: planks on posts, with its shadow on the water.
@@ -388,7 +455,7 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
 export function paintThumbnail(island: Island, scale = 4) {
   const W = Math.floor((MAP_W * TILE) / scale);
   const H = Math.floor((MAP_H * TILE) / scale);
-  const { height, jungle, noise } = heightField(island.def);
+  const { height, jungle, noise, mount } = heightField(island.def);
   return pixelsToCanvas(W, H, (set) => {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -401,6 +468,8 @@ export function paintThumbnail(island: Island, scale = 4) {
           col = h > LEVEL.shore - 0.012 ? COL.foam : toHex(t < 0.4 ? mix(water(t, x, y), BOTTOM, (1 - t / 0.4) * 0.6) : water(t * t * 0.6 + t * 0.4, x, y));
         } else if (h < LEVEL.grass + (noise(fx * 1.7 + 9, fy * 1.7) - 0.5) * 0.03) col = ramp(SAND, 0.6 + (noise(fx + 100, fy) - 0.5), x, y);
         else col = ramp(h > LEVEL.jungle && jungle(fx, fy) ? JUNGLE : GRASS, 0.5 + (noise(fx * 0.7 + 50, fy * 0.7) - 0.5) * 0.8, x, y);
+        const mv = mount(fx, fy);
+        if (mv > LEVEL.rock && h >= LEVEL.grass) col = ramp(MOUNT, 0.45 + (mv - 0.5) * 0.5 + ((x + y) % 5 === 0 ? -0.15 : 0), x, y);
         set(y * W + x, col);
       }
     }

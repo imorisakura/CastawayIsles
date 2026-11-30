@@ -12,6 +12,10 @@ export enum T {
   Grass = 3,
   Jungle = 4,
   Dock = 5,
+  /** Rock of a mountain: too steep to walk. */
+  Mountain = 6,
+  /** The mouth of a mountain cave: walkable. */
+  Cave = 7,
 }
 
 export interface WorldNode {
@@ -38,6 +42,10 @@ export interface Island {
   hut: { x: number; y: number };
   /** Worn dirt paths, as tile-space polylines. */
   paths: { x: number; y: number }[][];
+  /** The hidden gem's tile (a cave mouth on islands with a mountain). */
+  gem: { x: number; y: number };
+  /** Cave mouth, if the island has a mountain. */
+  cave: { x: number; y: number } | null;
   /** Undergrowth the player walks through, in pixels. */
   decor: { kind: "fern" | "tallgrass" | "beachgrass" | "pebbles"; x: number; y: number }[];
 }
@@ -64,11 +72,22 @@ export function heightField(def: IslandDef) {
     return h;
   };
   const jungle = (x: number, y: number) => noise(x / 4 + 40, y / 4) < def.jungle + 0.35;
-  return { height, jungle, noise };
+  // Mountain uplift: a rough cone with ridges. Rock where it is high enough.
+  const m = def.mountain;
+  const mount = (x: number, y: number) => {
+    if (!m) return 0;
+    const dx = x - m.x * MAP_W;
+    const dy = (y - m.y * MAP_H) * 1.25;
+    const d = Math.sqrt(dx * dx + dy * dy) / (m.r * (0.85 + noise(Math.atan2(dy, dx) * 2 + 30, 5) * 0.3));
+    if (d >= 1) return 0;
+    const ridge = 1 - Math.abs(noise(x / 2.6 + 200, y / 2.6) - 0.5) * 1.6;
+    return m.h * (1 - d * d) ** 1.4 * (0.78 + ridge * 0.3);
+  };
+  return { height: (x: number, y: number) => height(x, y) + mount(x, y), jungle, noise, mount };
 }
 
 /** Height thresholds shared by tiles and pixels. */
-export const LEVEL = { deep: 0.08, shore: 0.2, grass: 0.33, jungle: 0.62 };
+export const LEVEL = { deep: 0.08, shore: 0.2, grass: 0.33, jungle: 0.62, rock: 0.42 };
 
 const cache = new Map<number, Island>();
 
@@ -81,7 +100,7 @@ export function getIsland(id: number): Island {
 }
 
 function generate(def: IslandDef): Island {
-  const { height, jungle } = heightField(def);
+  const { height, jungle, mount } = heightField(def);
   const r = rng(def.seed * 7 + 3);
   const tiles: T[][] = [];
   const cx = MAP_W / 2;
@@ -92,7 +111,8 @@ function generate(def: IslandDef): Island {
     for (let x = 0; x < MAP_W; x++) {
       const h = height(x, y);
       let t: T;
-      if (h < LEVEL.deep) t = T.Deep;
+      if (mount(x, y) > LEVEL.rock && h >= LEVEL.grass) t = T.Mountain;
+      else if (h < LEVEL.deep) t = T.Deep;
       else if (h < LEVEL.shore) t = T.Shallow;
       else if (h < LEVEL.grass) t = T.Sand;
       else if (h > LEVEL.jungle && jungle(x, y)) t = T.Jungle;
@@ -164,7 +184,7 @@ function generate(def: IslandDef): Island {
     rock: (t) => t === T.Sand || t === T.Grass,
     ore: (t) => t === T.Grass || t === T.Jungle,
     crate: (t) => t === T.Sand,
-    spring: (t, x, y) => t === T.Grass && Math.abs(x - cx) < 8 && Math.abs(y - cy) < 6,
+    spring: (t, x, y) => t === T.Grass && Math.hypot(x - cx, (y - cy) * 1.3) < 16,
   };
 
   const nodes: WorldNode[] = [];
@@ -210,6 +230,45 @@ function generate(def: IslandDef): Island {
   }
   reserve(dig.x, dig.y);
 
+  // Hidden gem: in a cave at the foot of the mountain, or deep in the interior far from people.
+  let cave: Island["cave"] = null;
+  let gem = { x: hut.x, y: hut.y - 3 };
+  if (def.mountain) {
+    let best = -1;
+    for (let y = 3; y < MAP_H - 4; y++) {
+      for (let x = 3; x < MAP_W - 3; x++) {
+        if (tiles[y][x] !== T.Mountain || tiles[y - 1][x] !== T.Mountain) continue;
+        if (!walkable(tiles[y + 1][x]) || tiles[y + 1][x] === T.Dock || taken.has(key(x, y + 1))) continue;
+        if (tiles[y][x - 1] !== T.Mountain || tiles[y][x + 1] !== T.Mountain) continue;
+        const score = y - Math.abs(x - def.mountain.x * MAP_W) * 0.4 + r();
+        if (score > best) {
+          best = score;
+          cave = { x, y };
+        }
+      }
+    }
+    if (cave) {
+      tiles[cave.y][cave.x] = T.Cave;
+      gem = { ...cave };
+      reserve(cave.x, cave.y + 1);
+    }
+  }
+  if (!cave) {
+    let far = -1;
+    for (let y = 4; y < MAP_H - 4; y++) {
+      for (let x = 4; x < MAP_W - 4; x++) {
+        const t = tiles[y][x];
+        if ((t !== T.Jungle && t !== T.Grass) || taken.has(key(x, y))) continue;
+        const d = Math.min(Math.hypot(x - hut.x, y - hut.y), Math.hypot(x - spawn.x, y - spawn.y)) + (t === T.Jungle ? 6 : 0) + r() * 2;
+        if (d > far) {
+          far = d;
+          gem = { x, y };
+        }
+      }
+    }
+  }
+  taken.add(key(gem.x, gem.y));
+
   // Worn paths: dock to hut door, and on to the nearest spring.
   const paths: Island["paths"] = [[{ x: spawn.x, y: spawn.y + 1 }, { x: spawn.x, y: spawn.y - 1 }, { x: hut.x, y: hut.y + 1 }]];
   const springs = nodes.filter((n) => n.kind === "spring").sort((a, b) => Math.hypot(a.x - hut.x, a.y - hut.y) - Math.hypot(b.x - hut.x, b.y - hut.y));
@@ -229,10 +288,10 @@ function generate(def: IslandDef): Island {
     else if (t === T.Sand && !nearWater(x, y)) decor.push({ kind: r() < 0.7 ? "beachgrass" : "pebbles", x: px, y: py });
   }
 
-  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor };
+  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor, gem, cave };
 }
 
 /** Tiles the hut stands on (solid). */
 export const hutTiles = (h: { x: number; y: number }) => [-1, 0, 1].flatMap((ox) => [-1, 0].map((oy) => `${h.x + ox},${h.y + oy}`));
 
-export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock;
+export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock || t === T.Cave;

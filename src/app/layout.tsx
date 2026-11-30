@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/pixelify-sans";
+import "@fontsource-variable/inter";
 import { WalletProvider } from "@/lib/wallet/WalletProvider";
 import "./globals.css";
 
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#14365a",
+  themeColor: "#14406b",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

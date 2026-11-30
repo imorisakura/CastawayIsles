@@ -11,7 +11,9 @@
 - Islands are 84x62 tiles and painted asynchronously (`loadIsland` in `src/game/art.ts`); the island scene and the crossing wait for it. Each island has a hut (`island.hut`, solid footprint from `hutTiles`, door one tile below) used by `sleepHut` in the store.
 - Game time uses the real frame delta (`game.loop.rawDelta`, capped 0.25 s) and movement is sub-stepped; Phaser's smoothed delta slows the game on slow devices.
 - RLO is devnet only and has no monetary value. Every place that shows RLO says so. Never mainnet, never a price.
-- Wallets: Privy (Google login with embedded Solana wallet, or an external Solana wallet) when `NEXT_PUBLIC_PRIVY_APP_ID` is set, otherwise the labeled in-browser devnet test wallet. No seed phrase UI.
+- Wallets: Privy (Google login with embedded Solana wallet, or an external Solana wallet) when `NEXT_PUBLIC_PRIVY_APP_ID` is set; otherwise `SolanaWallet` (`@solana/wallet-adapter-react`, Wallet Standard auto-detect) with the `WalletPicker` modal and a labeled in-browser devnet test wallet as fallback. Wallets only sign; the server sends. After any claim or purchase call `announceRlo()` so every balance refreshes. No seed phrase UI.
+- Mountains (`IslandDef.mountain`, `heightField().mount`, `T.Mountain` impassable, `T.Cave` walkable) and hidden gems (`island.gem`, tasks `g_0`..`g_3` of kind `gem`, `GEM_REWARD` 1000 RLO each, once per wallet through `/api/tasks/claim`).
+- Text: Inter (`--font-body`) for reading text, Pixelify Sans only for h1-h3, `.font-pixel` and `.board` buttons.
 - `TREASURY_SECRET_KEY` and `ORDER_SIGNING_SECRET` are server only (`src/lib/solana/server.ts`). Never `NEXT_PUBLIC_`, never in client code, never printed in logs or chat. `.secrets/` is gitignored.
 - Shop flow: `/api/shop/order` builds a v0 transfer (buyer to treasury + memo, treasury pays fees, treasury partially signs, HMAC order token) and `/api/shop/submit` verifies the token, message hash and signers before sending. Confirmation polls `getSignatureStatuses` (no WebSockets).
 - Starter faucet: once per wallet ever, 0.1 devnet SOL + 10 RLO (`FAUCET_SOL`, `FAUCET_RLO` in `src/game/data.ts`), refused when the `castaway:faucet` memo is already on the wallet's RLO account. Shop prices and per-wallet stock (`SHOP[].limit`) are tuned for Normal difficulty and enforced in `shop/order` and `shop/submit` from the purchase memos. `readLedger` in `src/lib/solana/server.ts` reads all of these.
@@ -24,6 +26,6 @@
 - `src/game` — data, world generation, store, Phaser scenes, art cache; `src/game/gfx` procedural art
 - `src/components` — title/loading screen, HUD, touch controls, panels (pack, craft, chart, shop, tasks), end screen; `src/components/landing` the dApp landing
 - `src/lib/solana` — config, server helpers, memo instruction
-- `src/lib/wallet` — wallet context, Privy and burner providers
+- `src/lib/wallet` — wallet context, Privy provider, Solana Wallet Standard provider and picker
 - `src/app/api` — `rlo` status, `faucet`, `shop/order`, `shop/submit`, `tasks`, `tasks/claim`, `stats` routes
 - `scripts` — `deploy-rlo.mjs` (mint RLO on devnet), `print-treasury-key.mjs`

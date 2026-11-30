@@ -847,6 +847,38 @@ function castShadow(src: Px) {
   return { shadow: out, gap: src.h - 1 - base };
 }
 
+/* -------------------------------------------------------------------- gem */
+
+/** A faceted crystal: light upper facets, deep lower ones, and a twinkle that moves per frame. */
+function gem(frame: number) {
+  const p = new Px(14, 14);
+  const GEM = ["#0b4a4a", "#0f7a6e", "#19b39a", "#5fe0c4", "#c8fff0"];
+  // Crown (top half) and pavilion (point below).
+  for (let y = 3; y <= 12; y++) {
+    const half = y <= 6 ? 2 + (y - 3) : 5 - Math.floor((y - 6) * 0.85);
+    for (let x = 7 - half; x <= 6 + half; x++) {
+      const left = x < 7;
+      const facet = y <= 6 ? (left ? 3 : 2) : left ? 2 : 1;
+      p.set(x, y, GEM[facet + (y === 6 ? 1 : 0) > 4 ? 4 : facet + (y === 6 ? 1 : 0)]);
+    }
+  }
+  p.rect(5, 3, 4, 1, GEM[4]);
+  p.set(4, 5, GEM[4]);
+  p.line(7, 7, 7, 12, GEM[1]);
+  const tw = [
+    [3, 2],
+    [10, 4],
+    [9, 9],
+    [4, 8],
+  ][frame % 4];
+  p.set(tw[0], tw[1], COL.white);
+  p.set(tw[0] - 1, tw[1], GEM[4]);
+  p.set(tw[0] + 1, tw[1], GEM[4]);
+  p.set(tw[0], tw[1] - 1, GEM[4]);
+  p.set(tw[0], tw[1] + 1, GEM[4]);
+  return p.outline("#062a2a");
+}
+
 /** Every world sprite as a named canvas. */
 export function buildSprites(): Record<string, HTMLCanvasElement> {
   const out: Record<string, HTMLCanvasElement> = {};
@@ -897,6 +929,7 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   add("gull", gull(0));
   add("dig_spot", digSpot());
   add("icon_rain", rainCloud());
+  for (let f = 0; f < 4; f++) add(`gem_${f}`, gem(f));
   add("chest", chest());
   for (const w of [8, 12, 18, 26]) out[`shadow_${w}`] = shadow(w).canvas();
   add("hut", hut(false));

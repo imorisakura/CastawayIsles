@@ -140,11 +140,16 @@ export interface IslandDef {
   fish: number;
   /** What the buried chest holds. */
   treasure: Partial<Record<ItemId, number>>;
+  /** A mountain: centre as a fraction of the map, radius in tiles, height. Its cave hides the gem. */
+  mountain?: { x: number; y: number; r: number; h: number };
 }
 
+/** Hidden gems: one per island, found once per wallet, paid from the pool in devnet RLO. */
+export const GEM_REWARD = 1000;
+
 export const ISLANDS: IslandDef[] = [
-  { id: 0, name: "Wreck Cay", blurb: "Where the ship went down. Driftwood, rocks and crates on the sand.", seed: 11, needsBoat: 0, crossing: 0, chart: { x: 16, y: 70 }, nodes: { palm: 34, driftwood: 22, bush: 20, rock: 18, crate: 10, spring: 1 }, jungle: 0.15, crabs: 6, fish: 9, treasure: { rope: 3, ration: 2, cloth: 2 } },
-  { id: 1, name: "Palm Atoll", blurb: "A ring of palms and berry bushes. Plenty of fiber for rope.", seed: 29, needsBoat: 1, crossing: 12, chart: { x: 40, y: 38 }, nodes: { palm: 52, driftwood: 12, bush: 34, rock: 12, crate: 5, spring: 2 }, jungle: 0.35, crabs: 8, fish: 13, treasure: { cloth: 3, water_flask: 2, rope: 2 } },
+  { id: 0, name: "Wreck Cay", blurb: "Where the ship went down. Driftwood, rocks and crates on the sand.", seed: 11, needsBoat: 0, crossing: 0, chart: { x: 16, y: 70 }, nodes: { palm: 34, driftwood: 22, bush: 20, rock: 18, crate: 10, spring: 1 }, jungle: 0.15, crabs: 6, fish: 9, treasure: { rope: 3, ration: 2, cloth: 2 }, mountain: { x: 0.44, y: 0.34, r: 12, h: 1.1 } },
+  { id: 1, name: "Palm Atoll", blurb: "A ring of palms and berry bushes. Plenty of fiber for rope.", seed: 29, needsBoat: 1, crossing: 12, chart: { x: 40, y: 38 }, nodes: { palm: 52, driftwood: 12, bush: 34, rock: 12, crate: 5, spring: 2 }, jungle: 0.35, crabs: 8, fish: 13, treasure: { cloth: 3, water_flask: 2, rope: 2 }, mountain: { x: 0.57, y: 0.4, r: 13, h: 1.2 } },
   { id: 2, name: "Iron Reef", blurb: "Dark rock and iron ore. Bring a pickaxe.", seed: 47, needsBoat: 2, crossing: 18, chart: { x: 66, y: 66 }, nodes: { palm: 20, driftwood: 10, bush: 12, rock: 24, ore: 22, crate: 5, spring: 1 }, jungle: 0.05, crabs: 12, fish: 9, treasure: { iron: 4, ration: 2 } },
   { id: 3, name: "Beacon Isle", blurb: "An old lighthouse on the shipping lane. Light it to be rescued.", seed: 83, needsBoat: 3, crossing: 26, chart: { x: 86, y: 22 }, nodes: { palm: 24, driftwood: 14, bush: 14, rock: 12, crate: 3, spring: 1 }, jungle: 0.25, crabs: 10, fish: 10, treasure: { water_flask: 2, ration: 2, cloth: 2 } },
 ];

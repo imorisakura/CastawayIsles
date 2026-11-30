@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useHud } from "@/game/hud";
 import { progressOf, useGame } from "@/game/store";
 import { KIND_LABEL, TASKS, nextReset, type TaskKind } from "@/game/tasks";
 import { explorerTx } from "@/lib/solana/config";
@@ -9,13 +10,14 @@ import { useWallet } from "@/lib/wallet/context";
 import { FaucetCard } from "../FaucetCard";
 import { Plank, Rlo, Sprite } from "../ui";
 
-const KINDS: TaskKind[] = ["daily", "weekly", "once", "survivor"];
+const KINDS: TaskKind[] = ["gem", "daily", "weekly", "once", "survivor"];
 
 const BLURB: Record<TaskKind, string> = {
   daily: "Fresh every day at 00:00 UTC.",
   weekly: "Fresh every Monday at 00:00 UTC.",
   once: "One reward per wallet for each first.",
   survivor: "One reward per wallet for how long a single castaway lasts.",
+  gem: "One hidden gem on every island, each worth 1000 devnet RLO once per wallet. Look for a glint.",
 };
 
 function until(ms: number) {
@@ -31,7 +33,7 @@ export function TasksPanel() {
   const tally = useGame((s) => s.tally);
   const claims = useGame((s) => s.claims);
   const { meta, busy, claim, period } = useTasks();
-  const [kind, setKind] = useState<TaskKind>("daily");
+  const [kind, setKind] = useState<TaskKind>(useHud.getState().gemFound !== null ? "gem" : "daily");
   const [note, setNote] = useState<{ text: string; sig?: string; bad?: boolean } | null>(null);
   const [, setNow] = useState(0);
   const close = () => useGame.getState().setPanel(null);
@@ -99,7 +101,7 @@ export function TasksPanel() {
                 ) : !done ? (
                   <span className="text-xs opacity-70">In progress</span>
                 ) : !wallet.address ? (
-                  <button className="board board-sea !min-h-9 text-xs" onClick={wallet.login}>
+                  <button className="board board-sea !min-h-9 text-sm" onClick={wallet.login}>
                     Sign in
                   </button>
                 ) : (

@@ -4,7 +4,7 @@ import { Diorama } from "@/components/landing/Diorama";
 import { ActivityFeed, StatStrip, TokenCard } from "@/components/landing/Live";
 import { Nav } from "@/components/landing/Nav";
 import { IslandMap, Rlo, Sprite } from "@/components/ui";
-import { BOATS, DIFFICULTY, FAUCET_RLO, FAUCET_SOL, ISLANDS, SHOP, SKILLS, type NodeKind } from "@/game/data";
+import { BOATS, DIFFICULTY, FAUCET_RLO, FAUCET_SOL, GEM_REWARD, ISLANDS, SHOP, SKILLS, type NodeKind } from "@/game/data";
 import { KIND_LABEL, TASKS, type TaskKind } from "@/game/tasks";
 
 const STEPS = [
@@ -104,6 +104,7 @@ export default function Home() {
                   <h3 className="text-2xl font-bold">{d.name}</h3>
                   <p className="text-sm leading-snug">{d.blurb}</p>
                   <p className="mt-2 inline-block border-2 border-bark bg-sand px-2 py-0.5 text-xs font-semibold">{d.needsBoat ? `Needs: ${BOATS[d.needsBoat]}` : "Where you wash up"}</p>
+                  {d.mountain && <p className="mt-2 text-sm font-semibold">A mountain rises inland. Its cave keeps a secret.</p>}
                   <p className="mt-2 text-xs leading-relaxed">
                     {(Object.entries(d.nodes) as [NodeKind, number][]).map(([k, n]) => `${n} ${nodeLabel[k][n === 1 ? 0 : 1]}`).join(", ")}, {d.crabs} crabs, {d.fish} fish, a hut to rest in and one buried sea chest.
                   </p>
@@ -172,6 +173,19 @@ export default function Home() {
             Starter faucet: {FAUCET_SOL} devnet SOL and {FAUCET_RLO} RLO, once per wallet
           </h3>
           <FaucetCard />
+        </div>
+        <div className="plank mt-4 p-4 pt-5">
+          <div className="cloth flex flex-col items-center gap-4 p-4 sm:flex-row">
+            <Sprite name="gem_0" size={70} />
+            <div className="flex-1">
+              <h3 className="text-2xl">Hidden gems</h3>
+              <p className="mt-1">
+                One gem is hidden on every island: in mountain caves on Wreck Cay and Palm Atoll, and somewhere deep inland on Iron Reef and Beacon Isle. It only glints when you are close. Each is worth{" "}
+                <strong>{GEM_REWARD.toLocaleString("en-US")} RLO</strong>, once per wallet.
+              </p>
+            </div>
+            <Rlo amount={`${(GEM_REWARD * 4).toLocaleString("en-US")} total`} className="text-lg font-bold" />
+          </div>
         </div>
         <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {(["daily", "weekly", "once", "survivor"] as TaskKind[]).map((k) => (

@@ -31,6 +31,7 @@
   --color-night: #0a1430;
 
   --font-pixel: "Pixelify Sans Variable", ui-monospace, monospace;
+  --font-body: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 html,
@@ -38,14 +39,25 @@ body {
   height: 100%;
   background: var(--color-deep);
   color: var(--color-cloth);
-  font-family: var(--font-pixel);
-  -webkit-font-smoothing: none;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
   overscroll-behavior: none;
 }
 
 canvas {
   image-rendering: pixelated;
+}
+
+/* The pixel face is for titles, buttons and big numbers; reading text uses Inter. */
+h1,
+h2,
+h3,
+.font-pixel {
+  font-family: var(--font-pixel);
+  letter-spacing: 0.01em;
 }
 
 @layer components {
@@ -117,6 +129,9 @@ canvas {
   gap: 8px;
   min-height: 40px;
   padding: 6px 14px;
+  font-family: var(--font-pixel);
+  font-size: max(15px, 1em);
+  letter-spacing: 0.02em;
   border: 3px solid var(--color-ink);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.4),

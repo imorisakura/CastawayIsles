@@ -26,7 +26,7 @@ export function FaucetCard({ hideWhenClaimed = false }: { hideWhenClaimed?: bool
           </p>
         </div>
         {!wallet.address ? (
-          <button className="board board-sea !min-h-9 text-xs" onClick={wallet.login}>
+          <button className="board board-sea !min-h-9 text-sm" onClick={wallet.login}>
             Sign in to claim
           </button>
         ) : claimed ? (

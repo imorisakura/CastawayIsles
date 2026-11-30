@@ -33,6 +33,7 @@ export function registerArt(scene: Phaser.Scene) {
   anim("gull_fly", ["gull_0", "gull_1"], 5);
   anim("fish_swim", ["fish_0", "fish_1"], 4);
   anim("marker", ["marker_0", "marker_1"], 3);
+  anim("gem_twinkle", [0, 1, 2, 3].map((f) => `gem_${f}`), 5);
 }
 
 type Target =
@@ -43,7 +44,8 @@ type Target =
   | { kind: "crab"; crab: Crab }
   | { kind: "fish"; fish: Fish }
   | { kind: "dig" }
-  | { kind: "hut" };
+  | { kind: "hut" }
+  | { kind: "gem" };
 
 interface Crab {
   spr: Phaser.GameObjects.Sprite;
@@ -100,6 +102,7 @@ export class IslandScene extends Phaser.Scene {
   private hutSpr!: Phaser.GameObjects.Image;
   private grade!: Phaser.GameObjects.Rectangle;
   private clouds!: Phaser.GameObjects.TileSprite;
+  private gemSpr?: Phaser.GameObjects.Sprite;
 
   constructor() {
     super("island");
@@ -150,6 +153,15 @@ export class IslandScene extends Phaser.Scene {
     this.addShadow("hut", "hut", hx, hy);
     this.hutSpr = this.add.image(hx, hy, "hut").setOrigin(0.5, 1).setDepth(100 + hy);
     for (const t of hutTiles(island.hut)) this.solid.add(t);
+
+    // The hidden gem: almost invisible until you are close.
+    this.gemSpr?.destroy();
+    this.gemSpr = undefined;
+    if (!(g.tally.gems ?? []).includes(g.island)) {
+      const gx = island.gem.x * TILE + 8;
+      const gy = island.gem.y * TILE + 13;
+      this.gemSpr = this.add.sprite(gx, gy, "gem_0").setOrigin(0.5, 1).setDepth(100 + gy).setAlpha(0).play("gem_twinkle");
+    }
 
     // Undergrowth the player walks through.
     for (const d of island.decor) {
@@ -251,6 +263,7 @@ export class IslandScene extends Phaser.Scene {
         moveCrab: (i: number, x: number, y: number) => this.crabs[i]?.spr.setPosition(x, y),
         moveFish: (i: number, x: number, y: number) => this.fish[i]?.spr.setPosition(x, y),
         player: () => ({ x: this.player.x, y: this.player.y }),
+        gemAlpha: () => this.gemSpr?.alpha ?? null,
         fps: () => this.game.loop.actualFps,
       };
     }
@@ -577,6 +590,7 @@ export class IslandScene extends Phaser.Scene {
     for (const fish of this.fish) {
       if (fish.spr.visible && Math.hypot(fish.spr.x - far.x, fish.spr.y - far.y) < 18) return { kind: "fish", fish };
     }
+    if (this.gemSpr && Math.hypot(this.gemSpr.x - this.player.x, this.gemSpr.y - this.player.y) < 21) return { kind: "gem" };
     if (Math.hypot(island.hut.x * TILE + 8 - this.player.x, (island.hut.y + 1) * TILE + 6 - this.player.y) < 13) return { kind: "hut" };
     const d = island.dockEnd;
     const px = this.player.x;
@@ -604,6 +618,8 @@ export class IslandScene extends Phaser.Scene {
         return has("fishing_spear") ? "E: Spear the fish" : "Fish: needs a fishing spear";
       case "dig":
         return has("shovel") ? "E: Dig up what is buried here" : "Something is buried here: needs a shovel";
+      case "gem":
+        return "E: Pick up the hidden gem";
       case "hut":
         return g.clock > DAY_SECONDS * 0.6 || g.clock < DAY_SECONDS * 0.06 ? "E: Sleep in the hut until dawn" : "E: Nap in the hut (2 hours)";
     }
@@ -627,6 +643,15 @@ export class IslandScene extends Phaser.Scene {
         return g.rest();
       case "hut":
         return g.sleepHut();
+      case "gem": {
+        const gs = this.gemSpr;
+        if (!gs) return;
+        this.burst("splash", gs.x, gs.y - 6, 14);
+        this.popText("Hidden gem!", gs.x, gs.y - 16, COL.lagoonLight);
+        this.tweens.add({ targets: gs, y: gs.y - 14, alpha: 0, duration: 700, onComplete: () => gs.destroy() });
+        this.gemSpr = undefined;
+        return g.findGem();
+      }
       case "crab":
         return this.strike(t.crab);
       case "fish":
@@ -809,6 +834,11 @@ export class IslandScene extends Phaser.Scene {
     this.flies.setPosition(this.player.x, this.player.y);
     this.flies.emitting = darkness > 0.35 && !wet;
 
+    if (this.gemSpr) {
+      const d = Math.hypot(this.gemSpr.x - this.player.x, this.gemSpr.y - this.player.y);
+      this.gemSpr.setAlpha(Math.max(0, Math.min(1, (70 - d) / 40)));
+      if (d < 110 && Math.random() < dt * 0.8) this.burst("splash", this.gemSpr.x + (Math.random() - 0.5) * 6, this.gemSpr.y - 8, 1);
+    }
     this.updateGulls(dt, night || wet);
     this.updateFish(dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
@@ -923,6 +953,8 @@ export class IslandScene extends Phaser.Scene {
               ? { x: t.fish.spr.x, y: t.fish.spr.y }
               : t.kind === "dig"
                 ? { x: island.dig.x * TILE + 8, y: island.dig.y * TILE + 8 }
+                : t.kind === "gem" && this.gemSpr
+                  ? { x: this.gemSpr.x, y: this.gemSpr.y - 6 }
                 : this.facingPoint();
       this.marker.setPosition(at.x, at.y).setVisible(true);
     } else this.marker.setVisible(false);

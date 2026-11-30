@@ -4,7 +4,7 @@
  * numbers the browser sends. Periods are UTC: daily resets at 00:00 UTC, weekly on Monday 00:00 UTC.
  */
 
-export type TaskKind = "daily" | "weekly" | "once" | "survivor";
+export type TaskKind = "daily" | "weekly" | "once" | "survivor" | "gem";
 export type Counter = "wood" | "gathered" | "crafted" | "meals" | "nights" | "voyages" | "days" | "fires" | "purchases" | "fish" | "crabs" | "treasure";
 export type Counts = Partial<Record<Counter, number>>;
 
@@ -17,6 +17,8 @@ export interface Progress {
   reached: number[];
   bestDay: number;
   rescues: number;
+  /** Islands whose hidden gem has been found. */
+  gems: number[];
 }
 
 export interface TaskDef {
@@ -63,12 +65,17 @@ export const TASKS: TaskDef[] = [
   { id: "s_day7", kind: "survivor", label: "One week ashore", desc: "Survive to day 7 in one run.", icon: "player_down_0", reward: 50, goal: 7, progress: (p) => p.bestDay },
   { id: "s_day15", kind: "survivor", label: "Hardened castaway", desc: "Survive to day 15 in one run.", icon: "player_down_0", reward: 100, goal: 15, progress: (p) => p.bestDay },
   { id: "s_day30", kind: "survivor", label: "Island legend", desc: "Survive to day 30 in one run.", icon: "player_down_0", reward: 200, goal: 30, progress: (p) => p.bestDay },
+  // Hidden gems, one per island, once per wallet
+  { id: "g_0", kind: "gem", label: "Gem of Wreck Cay", desc: "Find the gem hidden in the mountain cave on Wreck Cay.", icon: "gem_0", reward: 1000, goal: 1, progress: (p) => (p.gems.includes(0) ? 1 : 0) },
+  { id: "g_1", kind: "gem", label: "Gem of Palm Atoll", desc: "Find the gem hidden in the mountain cave on Palm Atoll.", icon: "gem_0", reward: 1000, goal: 1, progress: (p) => (p.gems.includes(1) ? 1 : 0) },
+  { id: "g_2", kind: "gem", label: "Gem of Iron Reef", desc: "Find the gem hidden somewhere deep on Iron Reef.", icon: "gem_0", reward: 1000, goal: 1, progress: (p) => (p.gems.includes(2) ? 1 : 0) },
+  { id: "g_3", kind: "gem", label: "Gem of Beacon Isle", desc: "Find the gem hidden somewhere deep on Beacon Isle.", icon: "gem_0", reward: 1000, goal: 1, progress: (p) => (p.gems.includes(3) ? 1 : 0) },
   { id: "s_rescued", kind: "survivor", label: "Rescued", desc: "Light the beacon and get off the islands.", icon: "beacon_lit", reward: 150, goal: 1, progress: (p) => Math.min(1, p.rescues) },
 ];
 
 export const TASK_BY_ID = Object.fromEntries(TASKS.map((t) => [t.id, t])) as Record<string, TaskDef>;
 
-export const KIND_LABEL: Record<TaskKind, string> = { daily: "Daily", weekly: "Weekly", once: "Once", survivor: "Survivor" };
+export const KIND_LABEL: Record<TaskKind, string> = { daily: "Daily", weekly: "Weekly", once: "Once", survivor: "Survivor", gem: "Hidden gems" };
 
 /* Periods, all UTC */
 
