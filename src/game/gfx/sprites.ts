@@ -709,10 +709,152 @@ function lightPool(radius: number) {
   return c;
 }
 
+/* -------------------------------------------------------------------- hut */
+
+function hut(lit: boolean) {
+  const p = new Px(60, 58);
+  const THATCH = [COL.barkLight, COL.wood, COL.sandDark, COL.sand, COL.sandLight];
+  // Stilts and floor
+  for (const x of [10, 22, 37, 49]) p.rect(x, 50, 2, 7, x < 30 ? COL.bark : COL.barkDeep);
+  for (let x = 6; x < 54; x++) {
+    p.set(x, 48, COL.woodLight);
+    p.set(x, 49, x % 6 === 0 ? COL.barkDeep : COL.wood);
+    p.set(x, 50, COL.barkDeep);
+  }
+  // Walls: lashed poles, lit on the left
+  for (let y = 27; y < 48; y++) {
+    for (let x = 9; x < 51; x++) {
+      const col = Math.floor((x - 9) / 3);
+      const edge = (x - 9) % 3 === 2;
+      const side = (x - 9) / 42;
+      let c = edge ? COL.bark : side < 0.35 ? (col % 2 ? COL.woodLight : COL.wood) : side < 0.75 ? COL.wood : COL.barkLight;
+      if (!edge && hash(x, y, 31) < 0.06) c = COL.barkLight;
+      p.set(x, y, c);
+    }
+  }
+  for (const y of [31, 43]) for (let x = 9; x < 51; x++) p.set(x, y, x % 2 ? COL.rope : COL.ropeDark);
+  // Door with a sailcloth curtain
+  p.rect(25, 32, 10, 16, COL.ink);
+  for (let y = 32; y < 46; y++) for (let x = 25; x < 31; x++) p.set(x, y, (x + y) % 5 === 0 ? COL.clothDark : COL.cloth);
+  p.rect(31, 32, 4, 16, lit ? "#6b3a1c" : COL.barkDeep);
+  p.rect(24, 31, 12, 1, COL.barkDeep);
+  // Window, glowing at night
+  p.rect(39, 34, 8, 6, COL.barkDeep);
+  p.rect(40, 35, 6, 4, lit ? COL.flame : COL.ink);
+  if (lit) {
+    p.rect(40, 35, 3, 2, COL.flameHot);
+    p.set(43, 37, COL.sunset);
+  }
+  p.rect(42, 35, 1, 4, COL.barkDeep);
+  p.rect(40, 37, 6, 1, COL.barkDeep);
+  // Thatched roof: a hip roof of palm straw, lit on the left
+  for (let y = 4; y < 30; y++) {
+    const u = (y - 4) / 26;
+    const half = 8 + u * 22;
+    for (let x = Math.floor(30 - half); x <= Math.ceil(29 + half); x++) {
+      const side = (x - (30 - half)) / (2 * half);
+      const course = (y - 4) % 4 === 3;
+      let t = 0.85 - side * 0.55 - (course ? 0.25 : 0) + (hash(x, y, 9) - 0.5) * 0.25;
+      if (y > 26) t -= 0.15;
+      p.set(x, y, ramp(THATCH, t, x, y));
+    }
+  }
+  // Ragged eave fringe and a ridge cap
+  for (let x = 0; x < 60; x++) if (p.get(x, 29) && hash(x, 1, 3) < 0.6) p.set(x, 30, hash(x, 2, 3) < 0.5 ? COL.sandDark : COL.wood);
+  p.rect(22, 3, 16, 2, COL.barkLight);
+  p.rect(22, 3, 16, 1, COL.wood);
+  for (const x of [22, 37]) p.rect(x, 2, 1, 3, COL.rope);
+  return p.outline();
+}
+
+/* ------------------------------------------------------------ undergrowth */
+
+function fern(seed: number) {
+  const p = new Px(16, 12);
+  const r = rng(seed);
+  for (let f = 0; f < 6; f++) {
+    const a = -Math.PI * (0.12 + (f / 5) * 0.76) + (r() - 0.5) * 0.2;
+    const len = 6 + r() * 2.5;
+    for (let s = 0; s <= len; s += 0.5) {
+      const x = 8 + Math.cos(a) * s;
+      const y = 11 + Math.sin(a) * s * 0.75 + (s / len) ** 2 * 3;
+      p.set(x, y, s < 1 ? COL.leafDeep : ramp(LEAF, 0.45 + (1 - s / len) * 0.2 - Math.sin(a) * 0.15, Math.round(x), Math.round(y)));
+      if (Math.round(s) % 2 === 0 && s > 1.5) {
+        p.set(x, y - 1, COL.leafLight);
+        p.set(x + (Math.cos(a) > 0 ? 1 : -1), y + 1, COL.leafDark);
+      }
+    }
+  }
+  return p.outline(COL.jungleDeep);
+}
+
+function tallgrass(frame: number, seed: number, dry = false) {
+  const p = new Px(12, 12);
+  const r = rng(seed);
+  const cols = dry ? ["#6b8a3a", "#8ea64a", "#c9c27a"] : [COL.grassDark, COL.grassLight, COL.grassTip];
+  for (let b = 0; b < 7; b++) {
+    const x0 = 2 + r() * 8;
+    const hgt = 5 + r() * 6;
+    const lean = (r() - 0.5) * 2 + (frame ? 1 : -0.4);
+    for (let s = 0; s < hgt; s++) {
+      const u = s / hgt;
+      p.set(x0 + lean * u * u, 11 - s, u < 0.3 ? cols[0] : u < 0.8 ? cols[1] : cols[2]);
+    }
+  }
+  return p.outline(COL.grassDeep);
+}
+
+function pebbles(seed: number) {
+  const p = new Px(12, 7);
+  const r = rng(seed);
+  for (let i = 0; i < 4; i++) {
+    const x = 2 + r() * 8;
+    const y = 2 + r() * 3;
+    p.ellipse(x, y, 1.6 + r(), 1.2, (px, py, nx, ny) => ramp(ROCK, 0.6 - (nx + ny) * 0.35, px, py));
+  }
+  return p.outline();
+}
+
+/* ------------------------------------------------------------ cast shadow */
+
+/** Empty rows under each sprite's base, so its shadow can start at the base line. */
+export const SHADOW_GAP: Record<string, number> = {};
+
+/**
+ * Projects a sprite onto the ground away from a sun in the upper left: each pixel moves right and
+ * down in proportion to its height above the base. The result is a silhouette drawn translucent.
+ */
+function castShadow(src: Px) {
+  let base = src.h - 1;
+  const rowHas = (y: number) => {
+    for (let x = 0; x < src.w; x++) if (src.get(x, y)) return true;
+    return false;
+  };
+  while (base > 0 && !rowHas(base)) base--;
+  const kx = 0.55;
+  const ky = 0.26;
+  const out = new Px(src.w + Math.ceil(base * kx) + 2, Math.ceil(base * ky) + 4);
+  for (let y = 0; y <= base; y++) {
+    for (let x = 0; x < src.w; x++) {
+      if (!src.get(x, y)) continue;
+      const hgt = base - y;
+      const sx = x + hgt * kx;
+      const sy = 1 + hgt * ky;
+      out.set(sx, sy, COL.ink);
+      out.set(sx + 1, sy, COL.ink);
+    }
+  }
+  return { shadow: out, gap: src.h - 1 - base };
+}
+
 /** Every world sprite as a named canvas. */
 export function buildSprites(): Record<string, HTMLCanvasElement> {
   const out: Record<string, HTMLCanvasElement> = {};
-  const add = (k: string, p: Px) => (out[k] = p.canvas());
+  const bufs: Record<string, Px> = {};
+  const add = (k: string, p: Px) => {
+    bufs[k] = p;
+    out[k] = p.canvas();
+  };
   for (let v = 0; v < 3; v++) for (let f = 0; f < 3; f++) add(`palm_${v}_${f}`, palm(101 + v * 17, (f / 3) * Math.PI * 2));
   add("palm", palm(101, 0));
   add("palm_stump", palmStump());
@@ -757,6 +899,23 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   add("icon_rain", rainCloud());
   add("chest", chest());
   for (const w of [8, 12, 18, 26]) out[`shadow_${w}`] = shadow(w).canvas();
+  add("hut", hut(false));
+  add("hut_lit", hut(true));
+  for (let v = 0; v < 3; v++) {
+    add(`fern_${v}`, fern(401 + v));
+    add(`pebbles_${v}`, pebbles(451 + v));
+    for (let f = 0; f < 2; f++) {
+      add(`tallgrass_${v}_${f}`, tallgrass(f, 501 + v));
+      add(`beachgrass_${v}_${f}`, tallgrass(f, 551 + v, true));
+    }
+  }
+  // Cast shadows for everything that stands up.
+  for (const k of Object.keys(bufs)) {
+    if (!/^(palm_|bush|rock_|ore_|crate|beacon_unlit|beacon_lit_0|hut$|spring_0|player_)/.test(k)) continue;
+    const { shadow: sh, gap } = castShadow(bufs[k]);
+    out[`${k}_sh`] = sh.canvas();
+    SHADOW_GAP[k] = gap;
+  }
   add("chip_wood", dot(COL.woodLight));
   add("chip_stone", dot(COL.rockLight));
   add("chip_leaf", dot(COL.leafLight, 2, 1));

@@ -17,7 +17,7 @@ const STEPS = [
 const THREATS = [
   { icon: "crab_angry_0", title: "Crabs", body: "Harmless by day unless you hit them. After dark they hunt anyone on the beach. Fight back for crab meat." },
   { icon: "icon_rain", title: "Weather", body: "Rain slows thirst but drains energy. Storms keep every boat in harbour, then wash crates ashore." },
-  { icon: "campfire_0", title: "Night", body: "Darkness falls fast. Build a campfire to see, cook fish and crab, and sleep until dawn." },
+  { icon: "campfire_0", title: "Night", body: "Darkness falls fast. Every island has a hut to sleep in until dawn, or nap in by day. Campfires light the beach and cook your food." },
   { icon: "item_raw_fish", title: "Food", body: "Hunger, water and energy drain all the time. Raw food can make you sick. Cook it first." },
 ];
 
@@ -105,7 +105,7 @@ export default function Home() {
                   <p className="text-sm leading-snug">{d.blurb}</p>
                   <p className="mt-2 inline-block border-2 border-bark bg-sand px-2 py-0.5 text-xs font-semibold">{d.needsBoat ? `Needs: ${BOATS[d.needsBoat]}` : "Where you wash up"}</p>
                   <p className="mt-2 text-xs leading-relaxed">
-                    {(Object.entries(d.nodes) as [NodeKind, number][]).map(([k, n]) => `${n} ${nodeLabel[k][n === 1 ? 0 : 1]}`).join(", ")}, {d.crabs} crabs, {d.fish} fish and one buried sea chest.
+                    {(Object.entries(d.nodes) as [NodeKind, number][]).map(([k, n]) => `${n} ${nodeLabel[k][n === 1 ? 0 : 1]}`).join(", ")}, {d.crabs} crabs, {d.fish} fish, a hut to rest in and one buried sea chest.
                   </p>
                 </div>
               </div>

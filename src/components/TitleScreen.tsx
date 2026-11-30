@@ -38,7 +38,7 @@ export function TitleScreen({ onPhaser }: { onPhaser: (mod: typeof import("@/gam
       const mod = await import("@/game/scenes");
       onPhaser(mod);
       at(2, 0.35);
-      await prepareArt((p) => at(2, 0.35 + p * 0.35));
+      await prepareArt((p) => at(2, 0.35 + p * 0.35), useGame.getState().island);
       if (alive) setArtReady(true);
       for (let i = 0; i < ISLANDS.length; i++) {
         getIsland(i);
