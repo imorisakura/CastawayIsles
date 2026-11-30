@@ -54,8 +54,9 @@ export async function POST(req: Request) {
   const key = `${owner.toBase58()}|${task.id}|${period}`;
   if (inFlight.has(key)) return json({ error: "This claim is already being sent." }, 409);
   inFlight.add(key);
+  let lock: Awaited<ReturnType<typeof claimLock>> | null = null;
   try {
-    const lock = await claimLock(pool.publicKey, `task|${task.id}|${period}|${owner.toBase58()}`);
+    lock = await claimLock(pool.publicKey, `task|${task.id}|${period}|${owner.toBase58()}`);
     if (await lock.used()) return json({ error: "Already claimed for this period." }, 409);
     const done = await claimedTasks(owner, mint);
     if (done[`${task.id}|${period}`]) return json({ error: "Already claimed for this period.", signature: done[`${task.id}|${period}`] }, 409);
@@ -81,7 +82,8 @@ export async function POST(req: Request) {
     forget(owner.toBase58());
     return json({ ok: true, signature, taskId: task.id, period, reward: task.reward });
   } catch (e) {
-    if (lockTaken(e)) return json({ error: "Already claimed for this period." }, 409);
+    // Whatever the error says, if the lock now exists the claim already happened.
+    if (lockTaken(e) || (lock && (await lock.used().catch(() => false)))) return json({ error: "Already claimed for this period." }, 409);
     console.error("claim", e);
     return json({ error: "The reward could not be sent right now. Try again in a minute." }, 502);
   } finally {
