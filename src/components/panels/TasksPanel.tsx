@@ -17,7 +17,7 @@ const BLURB: Record<TaskKind, string> = {
   weekly: "Fresh every Monday at 00:00 UTC.",
   once: "One reward per wallet for each first.",
   survivor: "One reward per wallet for how long a single castaway lasts.",
-  gem: "One hidden gem on every island, each worth 1000 devnet RLO once per wallet. Look for a glint.",
+  gem: "A gem waits deep in the cave on every island, each worth 1000 devnet RLO once per wallet. Look for a glint in the dark.",
 };
 
 function until(ms: number) {

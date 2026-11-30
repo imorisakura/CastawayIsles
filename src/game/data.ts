@@ -22,7 +22,8 @@ export type ItemId =
   | "raw_fish"
   | "grilled_fish"
   | "crab_meat"
-  | "cooked_crab";
+  | "cooked_crab"
+  | "mushroom";
 
 export interface ItemDef {
   id: ItemId;
@@ -56,10 +57,11 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   raw_fish: { id: "raw_fish", name: "Raw fish", desc: "Cook it at a campfire. Risky raw.", food: { hunger: 12 }, risk: 0.4 },
   grilled_fish: { id: "grilled_fish", name: "Grilled fish", desc: "A proper meal.", food: { hunger: 42, health: 6 } },
   crab_meat: { id: "crab_meat", name: "Crab meat", desc: "Cook it at a campfire. Risky raw.", food: { hunger: 10 }, risk: 0.35 },
+  mushroom: { id: "mushroom", name: "Cave mushroom", desc: "Pale and glowing. Filling, a little risky raw.", food: { hunger: 16, thirst: 4 }, risk: 0.15 },
   cooked_crab: { id: "cooked_crab", name: "Cooked crab", desc: "Sweet and filling.", food: { hunger: 32, health: 10 } },
 };
 
-export type NodeKind = "palm" | "driftwood" | "bush" | "rock" | "ore" | "crate" | "spring";
+export type NodeKind = "palm" | "driftwood" | "bush" | "rock" | "ore" | "crate" | "spring" | "mushroom";
 
 export interface NodeDef {
   kind: NodeKind;
@@ -85,6 +87,7 @@ export const NODES: Record<NodeKind, NodeDef> = {
   rock: { kind: "rock", label: "Beach rock", handTime: 1.6, yields: { stone: [1, 3] }, respawn: 300 },
   ore: { kind: "ore", label: "Iron ore", tool: "pickaxe", toolTime: 2.4, yields: { iron: [1, 2], stone: [0, 1] }, respawn: 360 },
   crate: { kind: "crate", label: "Shipwreck crate", handTime: 1.4, yields: { cloth: [1, 2], rope: [0, 1], ration: [0, 1] } },
+  mushroom: { kind: "mushroom", label: "Glowing mushrooms", handTime: 0.8, yields: { mushroom: [1, 2] }, respawn: 300 },
   spring: { kind: "spring", label: "Freshwater spring", handTime: 0.6, yields: {}, drink: 45 },
 };
 

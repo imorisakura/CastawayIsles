@@ -1,42 +1,17 @@
 import * as Phaser from "phaser";
-import { artKeys, getArt, islandArt, islandIsReady, islandThumb, loadIsland } from "./art";
+import { getArt, islandArt, islandIsReady, islandThumb, loadIsland } from "./art";
+import { FONT, hex, registerArt, zoomFor } from "./sceneKit";
 import { CRAB, DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
 import { COL, hash } from "./gfx/core";
 import { WATER_FRAMES, paintClouds, paintSeaTile } from "./gfx/terrain";
 import { SHADOW_GAP } from "./gfx/sprites";
 import { useHud } from "./hud";
 import { count, isNight, useGame } from "./store";
-import { MAP_H, MAP_W, T, TILE, getIsland, hutTiles, walkable, type WorldNode } from "./world";
+import { MAP_H, MAP_W, T, TILE, getIsland, hutTiles, outcropTiles, walkable, type WorldNode } from "./world";
+import { InteriorScene } from "./interiorScene";
 
 const SPEED = 62;
 const BOAT_KEYS = ["", "raft", "sailboat", "outrigger"];
-const FONT = "Pixelify Sans, monospace";
-const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
-export const zoomFor = (w: number, h: number) => (Math.min(w, h) < 560 ? 2 : Math.max(w, h) > 2200 ? 4 : 3);
-
-/** Registers every painted canvas as a texture and builds the animations, once per game. */
-export function registerArt(scene: Phaser.Scene) {
-  if (scene.textures.exists("player_down_0")) return;
-  for (const k of artKeys()) scene.textures.addCanvas(k, getArt(k)!);
-  const anim = (key: string, frames: string[], rate: number, repeat = -1) =>
-    scene.anims.create({ key, frames: frames.map((f) => ({ key: f })), frameRate: rate, repeat });
-  for (const d of ["down", "up", "side"]) {
-    anim(`walk_${d}`, [0, 1, 2, 3].map((f) => `player_${d}_${f}`), 8);
-    anim(`work_${d}`, [4, 5].map((f) => `player_${d}_${f}`), 5);
-  }
-  anim("fire", [0, 1, 2, 3].map((f) => `campfire_${f}`), 8);
-  anim("beacon_fire", [0, 1, 2, 3].map((f) => `beacon_lit_${f}`), 8);
-  anim("spring", ["spring_0", "spring_1"], 2);
-  anim("trader", ["trader_0", "trader_1"], 1.5);
-  anim("crab_walk", ["crab_0", "crab_1"], 6);
-  anim("crab_angry", ["crab_angry_0", "crab_angry_1"], 9);
-  anim("gull_fly", ["gull_0", "gull_1"], 5);
-  anim("fish_swim", ["fish_0", "fish_1"], 4);
-  anim("marker", ["marker_0", "marker_1"], 3);
-  anim("cairn_flag", ["cairn_0", "cairn_1"], 3);
-  anim("gem_twinkle", [0, 1, 2, 3].map((f) => `gem_${f}`), 5);
-}
-
 type Target =
   | { kind: "node"; node: WorldNode }
   | { kind: "dock" }
@@ -47,7 +22,8 @@ type Target =
   | { kind: "dig" }
   | { kind: "hut" }
   | { kind: "gem" }
-  | { kind: "summit" };
+  | { kind: "summit" }
+  | { kind: "cave" };
 
 interface Crab {
   spr: Phaser.GameObjects.Sprite;
@@ -172,13 +148,15 @@ export class IslandScene extends Phaser.Scene {
       this.add.sprite(sx, sy, "cairn_0").setOrigin(0.5, 1).setDepth(100 + sy).play("cairn_flag");
     }
 
-    // The hidden gem: almost invisible until you are close.
+    // The cave mouth: in the mountain's foot, or a free-standing outcrop. The gem waits inside.
     this.gemSpr?.destroy();
     this.gemSpr = undefined;
-    if (!(g.tally.gems ?? []).includes(g.island)) {
-      const gx = island.gem.x * TILE + 8;
-      const gy = island.gem.y * TILE + 13;
-      this.gemSpr = this.add.sprite(gx, gy, "gem_0").setOrigin(0.5, 1).setDepth(100 + gy).setAlpha(0).play("gem_twinkle");
+    if (island.cave && island.outcrop) {
+      const ox = island.cave.x * TILE + 8;
+      const oy = island.cave.y * TILE + 3;
+      this.addShadow("outcrop", "outcrop", ox, oy);
+      this.add.image(ox, oy, "outcrop").setOrigin(0.5, 1).setDepth(100 + oy);
+      for (const t of outcropTiles(island.cave)) this.solid.add(t);
     }
 
     // Undergrowth the player walks through.
@@ -210,6 +188,15 @@ export class IslandScene extends Phaser.Scene {
     this.playerShadow = this.add.image(0, 0, "shadow_12").setAlpha(0.28).setDepth(2);
     this.player = this.add.sprite(island.spawn.x * TILE + 8, island.spawn.y * TILE + 14, "player_down_0").setOrigin(0.5, 1);
     this.marker = this.add.sprite(0, 0, "marker_0").setDepth(9000).setVisible(false).play("marker");
+    // Coming back out of a room: stand at its doorway, facing away from it.
+    const back = useHud.getState().returnTo;
+    if (back && back.island === g.island) {
+      const door = back.place === "hut" ? { x: island.hut.x, y: island.hut.y + 1 } : island.cave ? { x: island.cave.x, y: island.cave.y + 1 } : island.spawn;
+      this.player.setPosition(door.x * TILE + 8, door.y * TILE + 14);
+      this.facing = "down";
+      useHud.getState().setReturnTo(null);
+      this.cameras.main.fadeIn(400, 7, 9, 13);
+    }
 
     // Wildlife
     for (let i = 0; i < ISLANDS[g.island].crabs; i++) this.spawnCrab(true);
@@ -375,6 +362,21 @@ export class IslandScene extends Phaser.Scene {
       if (useGame.getState().beaconLit) this.lightBeacon();
     }
     if (n.kind !== "driftwood" && n.kind !== "spring" && !(gone && hiddenWhenGone)) this.solid.add(`${n.x},${n.y}`);
+  }
+
+  /** Fades out and steps into the island's cave or hut. */
+  private entering = false;
+  private enterRoom(kind: "cave" | "hut") {
+    if (this.entering) return;
+    this.entering = true;
+    const g = useGame.getState();
+    useHud.getState().setPrompt(null);
+    this.cameras.main.fadeOut(350, 7, 9, 13);
+    this.cameras.main.once("camerafadeoutcomplete", () => {
+      this.entering = false;
+      g.setInside({ kind, island: this.islandId });
+      this.scene.start("interior");
+    });
   }
 
   /** A cast shadow (sprite silhouette projected to the lower right) under a sprite's base. */
@@ -610,6 +612,7 @@ export class IslandScene extends Phaser.Scene {
       if (fish.spr.visible && Math.hypot(fish.spr.x - far.x, fish.spr.y - far.y) < 18) return { kind: "fish", fish };
     }
     if (this.gemSpr && Math.hypot(this.gemSpr.x - this.player.x, this.gemSpr.y - this.player.y) < 21) return { kind: "gem" };
+    if (island.cave && Math.hypot(island.cave.x * TILE + 8 - this.player.x, island.cave.y * TILE + (island.outcrop ? 8 : 14) - this.player.y) < (island.outcrop ? 26 : 18)) return { kind: "cave" };
     if (Math.hypot(island.hut.x * TILE + 8 - this.player.x, (island.hut.y + 1) * TILE + 6 - this.player.y) < 13) return { kind: "hut" };
     if (island.summit && Math.hypot(island.summit.x * TILE + 8 - this.player.x, island.summit.y * TILE + 12 - this.player.y) < 30) return { kind: "summit" };
     const d = island.dockEnd;
@@ -643,7 +646,9 @@ export class IslandScene extends Phaser.Scene {
       case "summit":
         return this.summitSeen ? "The summit of " + ISLANDS[this.islandId].name : "E: Take in the view from the summit";
       case "hut":
-        return g.clock > DAY_SECONDS * 0.6 || g.clock < DAY_SECONDS * 0.06 ? "E: Sleep in the hut until dawn" : "E: Nap in the hut (2 hours)";
+        return "E: Go inside the hut";
+      case "cave":
+        return "E: Enter the cave";
     }
     const n = t.node;
     if (n.kind === "beacon") return g.beaconLit ? "The beacon is lit" : "E: Light the beacon (10 wood, 2 sailcloth)";
@@ -664,7 +669,9 @@ export class IslandScene extends Phaser.Scene {
       case "fire":
         return useHud.getState().startSleep("fire");
       case "hut":
-        return useHud.getState().startSleep("hut");
+        return this.enterRoom("hut");
+      case "cave":
+        return this.enterRoom("cave");
       case "summit":
         if (this.summitSeen) return;
         this.summitSeen = true;
@@ -873,7 +880,7 @@ export class IslandScene extends Phaser.Scene {
     this.updateFish(dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
 
-    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null || hud.sleep !== null;
+    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null || hud.sleep !== null || this.entering;
     this.updateCrabs(dt, night);
 
     // Work in progress (gathering, fishing, digging)
@@ -1084,7 +1091,7 @@ export function makeConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
     pixelArt: true,
     roundPixels: true,
     scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },
-    scene: [IslandScene, SailScene],
+    scene: [IslandScene, SailScene, InteriorScene],
     audio: { noAudio: true },
   };
 }

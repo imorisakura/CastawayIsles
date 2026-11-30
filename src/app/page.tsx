@@ -29,6 +29,7 @@ const nodeLabel: Record<NodeKind, [string, string]> = {
   ore: ["iron vein", "iron veins"],
   crate: ["wreck crate", "wreck crates"],
   spring: ["spring", "springs"],
+  mushroom: ["mushroom patch", "mushroom patches"],
 };
 
 function Section({ id, tone, title, intro, children }: { id: string; tone: "sea" | "sand"; title: string; intro: string; children: React.ReactNode }) {
@@ -106,7 +107,7 @@ export default function Home() {
                   <p className="mt-2 inline-block border-2 border-bark bg-sand px-2 py-0.5 text-xs font-semibold">{d.needsBoat ? `Needs: ${BOATS[d.needsBoat]}` : "Where you wash up"}</p>
                   {d.mountain && <p className="mt-2 text-sm font-semibold">A mountain rises inland. Its cave keeps a secret.</p>}
                   <p className="mt-2 text-xs leading-relaxed">
-                    {(Object.entries(d.nodes) as [NodeKind, number][]).map(([k, n]) => `${n} ${nodeLabel[k][n === 1 ? 0 : 1]}`).join(", ")}, {d.crabs} crabs, {d.fish} fish, a hut to rest in and one buried sea chest.
+                    {(Object.entries(d.nodes) as [NodeKind, number][]).map(([k, n]) => `${n} ${nodeLabel[k][n === 1 ? 0 : 1]}`).join(", ")}, {d.crabs} crabs, {d.fish} fish, a hut you can walk into, a cave to explore and one buried sea chest.
                   </p>
                 </div>
               </div>
@@ -180,7 +181,7 @@ export default function Home() {
             <div className="flex-1">
               <h3 className="text-2xl">Hidden gems</h3>
               <p className="mt-1">
-                One gem is hidden on every island: in mountain caves on Wreck Cay and Palm Atoll, and somewhere deep inland on Iron Reef and Beacon Isle. It only glints when you are close. Each is worth{" "}
+                Every island has a cave: under the mountains on Wreck Cay and Palm Atoll, inside a rock outcrop on Iron Reef and Beacon Isle. Walk in with E, light your way past crystals and bats, and find the gem in the deepest corner. It only glints when you are close. Each is worth{" "}
                 <strong>{GEM_REWARD.toLocaleString("en-US")} RLO</strong>, once per wallet.
               </p>
             </div>

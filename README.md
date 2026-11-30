@@ -33,7 +33,9 @@ What tries to stop you (Normal difficulty):
 
 Wreck Cay and Palm Atoll each have a **mountain**: steep rock with a cave at its foot and one switchback **trail** to the summit, marked by a signpost at the bottom and a cairn at the top. Take in the view from the summit for the Summit climber task.
 
-**Hidden gems**: one per island, in the mountain caves on Wreck Cay and Palm Atoll and deep inland on Iron Reef and Beacon Isle. A gem only glints when you are within a few tiles. Picking it up lets you claim **1000 RLO** (devnet test token) once per wallet, from the gem card or the Tasks panel.
+**Caves and rooms**: every island has a cave you can walk into with E (under the mountain on Wreck Cay and Palm Atoll, inside a rock outcrop on Iron Reef and Beacon Isle). Caves are dark and grown from each island's seed: crystals and glowing mushrooms light them, bats circle, there is stone and iron to break, mushrooms to pick and an old chest to open once per run. The hut is a room too: walk in, sleep in the bed or nap. Walk back out through the doorway to return.
+
+**Hidden gems**: one per island, in the deepest corner of its cave. A gem only glints when you are within a few tiles. Picking it up lets you claim **1000 RLO** (devnet test token) once per wallet, from the gem card or the Tasks panel.
 
 Every island has a **hut** a short walk from the dock, joined to the spring by a worn path. In the evening or at night, sleep there until morning (energy full, health +30); by day, nap for two hours (energy +45). Your eyes close, the night passes in the dark, and you wake up in daylight. Sleeping by a campfire works the same way.
 

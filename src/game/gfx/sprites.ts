@@ -1,4 +1,5 @@
 import { COL, Px, bayer, hash, makeNoise, ramp, rng } from "./core";
+import { buildRoomSprites } from "./rooms";
 
 /**
  * Props, boats and characters, drawn from shapes with light from the top left and a 1px ink
@@ -896,19 +897,54 @@ function signpost() {
   return p.outline();
 }
 
-/** A summit cairn: stacked stones with a sailcloth pennant on a pole. */
+/**
+ * The Rialo mark, traced from the logo as rounded bars (top bar with its bump on the right, the
+ * left arm and the stem), in logo units where the mark spans about 90..300 by 76..322.
+ */
+const RIALO_PARTS: [number, number, number, number, number][] = [
+  [132, 76, 300, 132, 28], // top bar
+  [250, 104, 300, 172, 25], // bump down on the right
+  [90, 170, 250, 214, 22], // left arm
+  [214, 120, 262, 322, 24], // stem
+];
+function inRounded(x: number, y: number, [x0, y0, x1, y1, r]: [number, number, number, number, number]) {
+  const cx = Math.max(x0 + r, Math.min(x1 - r, x));
+  const cy = Math.max(y0 + r, Math.min(y1 - r, y));
+  return (x - cx) ** 2 + (y - cy) ** 2 <= r * r && x >= x0 && x <= x1 && y >= y0 && y <= y1;
+}
+/** Rasterises the Rialo mark into a w x h box of a pixel buffer. */
+export function rialoMark(p: Px, ox: number, oy: number, w: number, h: number, ink: string) {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const lx = 82 + ((x + 0.5) / w) * 226;
+      const ly = 70 + ((y + 0.5) / h) * 258;
+      if (RIALO_PARTS.some((part) => inRounded(lx, ly, part))) p.set(ox + x, oy + y, ink);
+    }
+  }
+}
+
+/** A summit cairn: stacked stones and a pole flying a Rialo flag. */
 function cairn(frame: number) {
-  const p = new Px(20, 30);
+  const p = new Px(26, 34);
   const stones: [number, number, number, number][] = [
-    [10, 26, 7, 3],
-    [9, 22, 5.5, 2.6],
-    [10.5, 18.5, 4.2, 2.2],
-    [10, 15.5, 3, 1.8],
+    [10, 30, 7, 3],
+    [9, 26, 5.5, 2.6],
+    [10.5, 22.5, 4.2, 2.2],
+    [10, 19.5, 3, 1.8],
   ];
   for (const [x, y, rx, ry] of stones) p.ellipse(x, y, rx, ry, (px, py, nx, ny) => ramp(ROCK, 0.6 - (nx + ny) * 0.35, px, py));
-  p.rect(10, 2, 1, 13, COL.barkDeep);
-  const wave = frame ? 1 : 0;
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 7 - y; x++) p.set(11 + x, 3 + y + (x > 3 ? wave : 0), y < 2 ? COL.coral : COL.cloth);
+  p.rect(10, 1, 1, 18, COL.barkDeep);
+  p.set(10, 0, COL.rockLight);
+  // Cream flag with the black mark, rippling a pixel at the far edge.
+  const CREAM = "#ebe5d9";
+  const fx = 11;
+  const fy = 2;
+  const fw = 13;
+  const fh = 12;
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) p.set(fx + x, fy + y + (x > 8 ? (frame ? 1 : 0) : 0), x === fw - 1 && y % 3 === 1 ? "#d8d0bf" : CREAM);
+  const mark = new Px(9, 10);
+  rialoMark(mark, 0, 0, 9, 10, "#151515");
+  for (let y = 0; y < mark.h; y++) for (let x = 0; x < mark.w; x++) if (mark.get(x, y)) p.set(fx + 2 + x, fy + 1 + y + (fx + 2 + x - fx > 8 ? (frame ? 1 : 0) : 0), "#151515");
   return p.outline();
 }
 
@@ -964,6 +1000,7 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   add("icon_rain", rainCloud());
   for (let f = 0; f < 2; f++) add(`cairn_${f}`, cairn(f));
   add("signpost", signpost());
+  for (const [k, px] of Object.entries(buildRoomSprites())) add(k, px);
   for (let f = 0; f < 4; f++) add(`gem_${f}`, gem(f));
   add("chest", chest());
   for (const w of [8, 12, 18, 26]) out[`shadow_${w}`] = shadow(w).canvas();
@@ -979,7 +1016,7 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   }
   // Cast shadows for everything that stands up.
   for (const k of Object.keys(bufs)) {
-    if (!/^(palm_|bush|rock_|ore_|crate|beacon_unlit|beacon_lit_0|hut$|spring_0|player_|cairn_0|signpost)/.test(k)) continue;
+    if (!/^(palm_|bush|rock_|ore_|crate|beacon_unlit|beacon_lit_0|hut$|spring_0|player_|cairn_0|signpost|outcrop|bed|table|shelf)/.test(k)) continue;
     const { shadow: sh, gap } = castShadow(bufs[k]);
     out[`${k}_sh`] = sh.canvas();
     SHADOW_GAP[k] = gap;

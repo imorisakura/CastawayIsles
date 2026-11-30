@@ -78,6 +78,10 @@ interface GameState {
   /** Islands whose treasure has been dug up this run. */
   dug: number[];
   skills: Record<Skill, number>;
+  /** Interior the player is in (not saved: a reload starts outside). */
+  inside: null | { kind: "cave" | "hut"; island: number };
+  /** Chests opened this run, by room key. */
+  looted: string[];
   tally: Tally;
   /** Claimed task rewards: `${wallet}|${taskId}|${period}` -> transaction signature. */
   claims: Record<string, string>;
@@ -114,6 +118,9 @@ interface GameState {
   findGem: () => void;
   /** Reaching a summit cairn: counts once per island per run. */
   reachSummit: () => void;
+  setInside: (v: GameState["inside"]) => void;
+  /** Opens a room's chest once per run. */
+  lootChest: (key: string, loot: Partial<Record<ItemId, number>>) => boolean;
 }
 
 const FULL: Stats = { health: 100, hunger: 100, thirst: 100, energy: 100 };
@@ -138,6 +145,8 @@ const fresh = () => ({
   washed: [] as GameState["washed"],
   dug: [] as number[],
   skills: { forage: 0, survival: 0, sea: 0 } as Record<Skill, number>,
+  inside: null as GameState["inside"],
+  looted: [] as string[],
 });
 
 function rollWeather(day: number): Weather {
@@ -471,6 +480,19 @@ export const useGame = create<GameState>()(
         get().xp("survival", 3);
       },
 
+      setInside: (inside) => set({ inside }),
+
+      lootChest: (key, loot) => {
+        const s = get();
+        if (s.looted.includes(key)) return false;
+        const inv = { ...s.inventory };
+        for (const [item, n] of Object.entries(loot) as [ItemId, number][]) inv[item] = count(inv, item) + n;
+        set({ inventory: inv, looted: [...s.looted, key] });
+        get().say(`The old chest holds ${Object.entries(loot).map(([k, n]) => `${n} ${ITEMS[k as ItemId].name.toLowerCase()}`).join(", ")}.`, "good");
+        get().track({ treasure: 1 });
+        return true;
+      },
+
       reachSummit: () => {
         const s = get();
         const view = ISLANDS.filter((d) => d.id !== s.island).map((d) => d.name).join(", ");
@@ -519,16 +541,18 @@ export const useGame = create<GameState>()(
           weather: o.weather ?? "clear",
           washed: o.washed ?? [],
           dug: o.dug ?? [],
+          looted: o.looted ?? [],
           skills: o.skills ?? { forage: 0, survival: 0, sea: 0 },
           // Version 4 made the islands bigger: old positions no longer fit.
           ...(v < 4 ? { depleted: {}, campfires: [], washed: [] } : {}),
         } as unknown as GameState;
       },
       // Screen, open panel and an in-progress crossing are session state; the loading screen always runs first.
-      partialize: ({ screen, panel, sailing, ...rest }) => {
+      partialize: ({ screen, panel, sailing, inside, ...rest }) => {
         void screen;
         void panel;
         void sailing;
+        void inside;
         return rest;
       },
       // depleted uses Infinity, which JSON cannot hold
