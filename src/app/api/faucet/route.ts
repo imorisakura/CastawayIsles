@@ -48,8 +48,9 @@ export async function POST(req: Request) {
   const who = owner.toBase58();
   if (inFlight.has(who)) return json({ error: "Your claim is already being sent." }, 409);
   inFlight.add(who);
+  let lock: Awaited<ReturnType<typeof claimLock>> | null = null;
   try {
-    const lock = await claimLock(pool.publicKey, `faucet|${who}`);
+    lock = await claimLock(pool.publicKey, `faucet|${who}`);
     if (await lock.used()) return json({ error: "This wallet already claimed the starter faucet." }, 409);
     const ledger = await readLedger(owner, mint);
     if (ledger.faucet) return json({ error: "This wallet already claimed the starter faucet.", signature: ledger.faucet }, 409);
@@ -77,7 +78,8 @@ export async function POST(req: Request) {
     forget(who);
     return json({ ok: true, signature, sol: FAUCET_SOL, rlo: FAUCET_RLO });
   } catch (e) {
-    if (lockTaken(e)) return json({ error: "This wallet already claimed the starter faucet." }, 409);
+    // Whatever the error says, if the lock now exists the claim already happened.
+    if (lockTaken(e) || (lock && (await lock.used().catch(() => false)))) return json({ error: "This wallet already claimed the starter faucet." }, 409);
     console.error("faucet", e);
     return json({ error: "The faucet could not send right now. Try again in a minute." }, 502);
   } finally {
