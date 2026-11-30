@@ -31,11 +31,11 @@ What tries to stop you (Normal difficulty):
 - **Weather** is rolled each dawn: rain halves thirst but tires you, storms keep every boat in harbour and wash two crates ashore when they pass.
 - **Nights** are dark. Campfires, the lit beacon, hut windows and Marlo's lantern push the dark back.
 
-Wreck Cay and Palm Atoll each have a **mountain**: rock too steep to climb, with a cave at its foot.
+Wreck Cay and Palm Atoll each have a **mountain**: steep rock with a cave at its foot and one switchback **trail** to the summit, marked by a signpost at the bottom and a cairn at the top. Take in the view from the summit for the Summit climber task.
 
 **Hidden gems**: one per island, in the mountain caves on Wreck Cay and Palm Atoll and deep inland on Iron Reef and Beacon Isle. A gem only glints when you are within a few tiles. Picking it up lets you claim **1000 RLO** (devnet test token) once per wallet, from the gem card or the Tasks panel.
 
-Every island has a **hut** a short walk from the dock, joined to the spring by a worn path. In the evening or at night, sleep there until dawn (energy full, health +30); by day, nap for two hours (energy +45).
+Every island has a **hut** a short walk from the dock, joined to the spring by a worn path. In the evening or at night, sleep there until morning (energy full, health +30); by day, nap for two hours (energy +45). Your eyes close, the night passes in the dark, and you wake up in daylight. Sleeping by a campfire works the same way.
 
 Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
 

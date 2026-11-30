@@ -5,7 +5,7 @@
  */
 
 export type TaskKind = "daily" | "weekly" | "once" | "survivor" | "gem";
-export type Counter = "wood" | "gathered" | "crafted" | "meals" | "nights" | "voyages" | "days" | "fires" | "purchases" | "fish" | "crabs" | "treasure";
+export type Counter = "wood" | "gathered" | "crafted" | "meals" | "nights" | "voyages" | "days" | "fires" | "purchases" | "fish" | "crabs" | "treasure" | "summits";
 export type Counts = Partial<Record<Counter, number>>;
 
 /** What the game hands to a task to measure progress. Stale periods arrive already zeroed. */
@@ -56,6 +56,7 @@ export const TASKS: TaskDef[] = [
   { id: "o_raft", kind: "once", label: "Shipwright", desc: "Build a raft.", icon: "raft", reward: 20, goal: 1, progress: (p) => (p.made.includes("raft") ? 1 : 0) },
   { id: "o_shop", kind: "once", label: "Marlo's customer", desc: "Buy anything from Marlo.", icon: "trader", reward: 10, goal: 1, progress: (p) => Math.min(1, n(p.life, "purchases")) },
   { id: "o_treasure", kind: "once", label: "Treasure hunter", desc: "Dig up a buried sea chest.", icon: "chest", reward: 25, goal: 1, progress: (p) => Math.min(1, n(p.life, "treasure")) },
+  { id: "o_summit", kind: "once", label: "Summit climber", desc: "Climb the trail to a mountain summit.", icon: "cairn_0", reward: 20, goal: 1, progress: (p) => Math.min(1, n(p.life, "summits")) },
   { id: "o_palm", kind: "once", label: "Landfall", desc: "Reach Palm Atoll.", icon: "palm", reward: 20, goal: 1, progress: (p) => (p.reached.includes(1) ? 1 : 0) },
   { id: "o_iron", kind: "once", label: "Iron in the reef", desc: "Reach Iron Reef.", icon: "ore", reward: 35, goal: 1, progress: (p) => (p.reached.includes(2) ? 1 : 0) },
   { id: "o_beacon", kind: "once", label: "Last island", desc: "Reach Beacon Isle.", icon: "beacon_unlit", reward: 50, goal: 1, progress: (p) => (p.reached.includes(3) ? 1 : 0) },

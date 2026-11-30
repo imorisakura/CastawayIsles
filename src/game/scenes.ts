@@ -33,6 +33,7 @@ export function registerArt(scene: Phaser.Scene) {
   anim("gull_fly", ["gull_0", "gull_1"], 5);
   anim("fish_swim", ["fish_0", "fish_1"], 4);
   anim("marker", ["marker_0", "marker_1"], 3);
+  anim("cairn_flag", ["cairn_0", "cairn_1"], 3);
   anim("gem_twinkle", [0, 1, 2, 3].map((f) => `gem_${f}`), 5);
 }
 
@@ -45,7 +46,8 @@ type Target =
   | { kind: "fish"; fish: Fish }
   | { kind: "dig" }
   | { kind: "hut" }
-  | { kind: "gem" };
+  | { kind: "gem" }
+  | { kind: "summit" };
 
 interface Crab {
   spr: Phaser.GameObjects.Sprite;
@@ -103,6 +105,7 @@ export class IslandScene extends Phaser.Scene {
   private grade!: Phaser.GameObjects.Rectangle;
   private clouds!: Phaser.GameObjects.TileSprite;
   private gemSpr?: Phaser.GameObjects.Sprite;
+  private summitSeen = false;
 
   constructor() {
     super("island");
@@ -153,6 +156,21 @@ export class IslandScene extends Phaser.Scene {
     this.addShadow("hut", "hut", hx, hy);
     this.hutSpr = this.add.image(hx, hy, "hut").setOrigin(0.5, 1).setDepth(100 + hy);
     for (const t of hutTiles(island.hut)) this.solid.add(t);
+
+    // Signpost at the trailhead, cairn at the summit.
+    if (island.trailhead) {
+      const tx = island.trailhead.x * TILE + 4;
+      const ty = island.trailhead.y * TILE + 12;
+      this.addShadow("signpost", "signpost", tx, ty);
+      this.add.image(tx, ty, "signpost").setOrigin(0.5, 1).setDepth(100 + ty);
+    }
+    this.summitSeen = false;
+    if (island.summit) {
+      const sx = island.summit.x * TILE + 8;
+      const sy = island.summit.y * TILE + 12;
+      this.addShadow("cairn", "cairn_0", sx, sy);
+      this.add.sprite(sx, sy, "cairn_0").setOrigin(0.5, 1).setDepth(100 + sy).play("cairn_flag");
+    }
 
     // The hidden gem: almost invisible until you are close.
     this.gemSpr?.destroy();
@@ -264,6 +282,7 @@ export class IslandScene extends Phaser.Scene {
         moveFish: (i: number, x: number, y: number) => this.fish[i]?.spr.setPosition(x, y),
         player: () => ({ x: this.player.x, y: this.player.y }),
         gemAlpha: () => this.gemSpr?.alpha ?? null,
+        tileAt: (tx: number, ty: number) => getIsland(this.islandId).tiles[ty]?.[tx],
         fps: () => this.game.loop.actualFps,
       };
     }
@@ -458,7 +477,7 @@ export class IslandScene extends Phaser.Scene {
       }
       c.cd = Math.max(0, c.cd - dt);
       const d = Math.hypot(px - c.spr.x, py - c.spr.y);
-      const hunting = (c.angry || night) && d < CRAB.sight && g.screen === "play" && !g.sailing;
+      const hunting = (c.angry || night) && d < CRAB.sight && g.screen === "play" && !g.sailing && !useHud.getState().sleep;
       let goal = c.goal;
       if (hunting) goal = { x: px, y: py };
       else if (Math.hypot(goal.x - c.spr.x, goal.y - c.spr.y) < 2 || Math.random() < 0.004) {
@@ -592,6 +611,7 @@ export class IslandScene extends Phaser.Scene {
     }
     if (this.gemSpr && Math.hypot(this.gemSpr.x - this.player.x, this.gemSpr.y - this.player.y) < 21) return { kind: "gem" };
     if (Math.hypot(island.hut.x * TILE + 8 - this.player.x, (island.hut.y + 1) * TILE + 6 - this.player.y) < 13) return { kind: "hut" };
+    if (island.summit && Math.hypot(island.summit.x * TILE + 8 - this.player.x, island.summit.y * TILE + 12 - this.player.y) < 30) return { kind: "summit" };
     const d = island.dockEnd;
     const px = this.player.x;
     const py = this.player.y - 4;
@@ -620,6 +640,8 @@ export class IslandScene extends Phaser.Scene {
         return has("shovel") ? "E: Dig up what is buried here" : "Something is buried here: needs a shovel";
       case "gem":
         return "E: Pick up the hidden gem";
+      case "summit":
+        return this.summitSeen ? "The summit of " + ISLANDS[this.islandId].name : "E: Take in the view from the summit";
       case "hut":
         return g.clock > DAY_SECONDS * 0.6 || g.clock < DAY_SECONDS * 0.06 ? "E: Sleep in the hut until dawn" : "E: Nap in the hut (2 hours)";
     }
@@ -640,9 +662,17 @@ export class IslandScene extends Phaser.Scene {
       case "trader":
         return g.setPanel("shop");
       case "fire":
-        return g.rest();
+        return useHud.getState().startSleep("fire");
       case "hut":
-        return g.sleepHut();
+        return useHud.getState().startSleep("hut");
+      case "summit":
+        if (this.summitSeen) return;
+        this.summitSeen = true;
+        this.popText("Summit!", this.player.x, this.player.y - 26, COL.flame);
+        this.cameras.main.zoomTo(Math.max(1, this.cameras.main.zoom - 1), 900, "Sine.easeInOut", false, (_c: Phaser.Cameras.Scene2D.Camera, progress: number) => {
+          if (progress === 1) this.time.delayedCall(2200, () => this.cameras.main.zoomTo(zoomFor(this.scale.width, this.scale.height), 900, "Sine.easeInOut"));
+        });
+        return g.reachSummit();
       case "gem": {
         const gs = this.gemSpr;
         if (!gs) return;
@@ -755,8 +785,8 @@ export class IslandScene extends Phaser.Scene {
     // Real elapsed time (Phaser smooths delta toward 60 fps, which slows the game on slow devices).
     const dt = Math.min(0.25, (this.game.loop.rawDelta || deltaMs) / 1000);
     const g = useGame.getState();
-    g.tick(dt);
     const hud = useHud.getState();
+    if (!hud.sleep) g.tick(dt);
     const night = isNight(g.clock);
     const storm = g.weather === "storm";
     const wet = g.weather !== "clear";
@@ -843,7 +873,7 @@ export class IslandScene extends Phaser.Scene {
     this.updateFish(dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
 
-    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null;
+    const busy = g.screen !== "play" || g.panel !== null || g.sailing !== null || hud.sleep !== null;
     this.updateCrabs(dt, night);
 
     // Work in progress (gathering, fishing, digging)
@@ -955,6 +985,8 @@ export class IslandScene extends Phaser.Scene {
                 ? { x: island.dig.x * TILE + 8, y: island.dig.y * TILE + 8 }
                 : t.kind === "gem" && this.gemSpr
                   ? { x: this.gemSpr.x, y: this.gemSpr.y - 6 }
+                  : t.kind === "summit" && island.summit
+                    ? { x: island.summit.x * TILE + 8, y: island.summit.y * TILE }
                 : this.facingPoint();
       this.marker.setPosition(at.x, at.y).setVisible(true);
     } else this.marker.setVisible(false);

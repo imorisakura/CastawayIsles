@@ -18,6 +18,10 @@ interface Hud {
   /** Island whose gem was just found (shows the claim card), or null. */
   gemFound: number | null;
   setGemFound: (id: number | null) => void;
+  /** Sleep in progress: where, and when it started (drives the eyelid overlay). */
+  sleep: { where: "hut" | "fire"; at: number } | null;
+  startSleep: (where: "hut" | "fire") => void;
+  endSleep: () => void;
   /** Touch stick direction, each axis -1..1. */
   stick: { x: number; y: number };
   /** Touch button presses, counted so the scene can tell a new press from an old one. */
@@ -41,6 +45,9 @@ export const useHud = create<Hud>((set) => ({
   setHurt: () => set({ hurtAt: Date.now() }),
   gemFound: null,
   setGemFound: (gemFound) => set({ gemFound }),
+  sleep: null,
+  startSleep: (where) => set((s) => (s.sleep ? s : { sleep: { where, at: Date.now() } })),
+  endSleep: () => set({ sleep: null }),
   stick: { x: 0, y: 0 },
   acts: 0,
   fires: 0,

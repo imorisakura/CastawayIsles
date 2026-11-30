@@ -169,6 +169,28 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
     return d - (noise(px / 9 + 70, py / 9) - 0.5) * 5;
   };
 
+  // The mountain trail: segments between consecutive trail tiles, plus the summit lookout.
+  const tsegs: [number, number, number, number][] = [];
+  for (let i = 0; i < island.trail.length - 1; i++) {
+    const a = island.trail[i];
+    const b = island.trail[i + 1];
+    if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1) tsegs.push([a.x * TILE + 8, a.y * TILE + 8, b.x * TILE + 8, b.y * TILE + 8]);
+  }
+  const trailAt = (px: number, py: number) => {
+    let d = 1e9;
+    let vertical = false;
+    for (const [ax, ay, bx, by] of tsegs) {
+      const dd = segDist(px, py, ax, ay, bx, by);
+      if (dd < d) {
+        d = dd;
+        vertical = ax === bx;
+      }
+    }
+    if (island.summit) d = Math.min(d, Math.hypot(px - (island.summit.x * TILE + 8), py - (island.summit.y * TILE + 8)) - 12);
+    return { d, vertical };
+  };
+  const GRAVEL = ["#5b4a3a", "#7a6550", "#9a8268", "#b9a184", "#d3bf9f"];
+
   const cols: (RGB | string)[] = new Array(W * H);
   for (let py = 0; py < H; py++) {
     for (let px = 0; px < W; px++) {
@@ -203,6 +225,16 @@ export async function paintIsland(island: Island, onProgress?: (p: number) => vo
         const r = hash(px, py, 3);
         if (r < 0.01) col = COL.sandDark;
         else if (r > 0.995) col = COL.shell;
+      } else if (c === K.Rock && tsegs.length && trailAt(px, py).d < 6.5) {
+        // Trail cut into the rock: packed gravel, stone edging, steps where it climbs.
+        const { d, vertical } = trailAt(px, py);
+        if (d > 4.5) col = ramp(GRAVEL, d > 5.5 ? 0.15 : 0.55 + (hash(px, py, 61) - 0.5) * 0.4, px, py);
+        else {
+          let t = 0.62 + (noise(px / 3, py / 3 + 40) - 0.5) * 0.35 + (hash(px, py, 63) < 0.08 ? 0.2 : 0);
+          if (vertical && py % 6 === 0) t -= 0.35;
+          if (vertical && py % 6 === 1) t += 0.15;
+          col = ramp(GRAVEL, t, px, py);
+        }
       } else if (c === K.Rock) {
         // How far down to the foot of the rock: a cliff face if close.
         let face = 0;
