@@ -2,8 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DAY_SECONDS, DECAY, ISLANDS, ITEMS, NODES, RECIPES, type ItemId, type NodeKind, type Recipe } from "./data";
-import { rng } from "./art";
+import { DAY_SECONDS, DECAY, ISLANDS, ITEMS, NODES, RECIPES, SKILLS, WEATHER, levelOf, type ItemId, type NodeKind, type Recipe, type Skill, type Weather } from "./data";
+import { useHud } from "./hud";
+import { getIsland, walkable } from "./world";
+import { rng } from "./gfx/core";
 import { TASKS, dayKey, weekKey, type Counter, type Counts, type Progress } from "./tasks";
 
 export type Screen = "loading" | "title" | "play" | "rescued" | "dead";
@@ -68,6 +70,12 @@ interface GameState {
   sailing: null | { from: number; to: number; start: number };
   log: LogLine[];
   startedAt: number;
+  weather: Weather;
+  /** Crates the last storm washed ashore. */
+  washed: { id: string; island: number; x: number; y: number }[];
+  /** Islands whose treasure has been dug up this run. */
+  dug: number[];
+  skills: Record<Skill, number>;
   tally: Tally;
   /** Claimed task rewards: `${wallet}|${taskId}|${period}` -> transaction signature. */
   claims: Record<string, string>;
@@ -89,6 +97,15 @@ interface GameState {
   /** Counts toward tasks, and logs any task this completes. */
   track: (events: Partial<Record<Counter, number>>, extra?: { made?: string; reached?: number; rescued?: boolean }) => void;
   setClaims: (c: Record<string, string>) => void;
+  hurt: (amount: number, why: string) => void;
+  /** Dawn: count the day, roll the weather, and let a finished storm wash crates ashore. */
+  newDay: () => void;
+  xp: (skill: Skill, n: number) => void;
+  /** Multiplier from a skill level, e.g. 0.93 for foraging level 2. */
+  perk: (skill: Skill) => number;
+  catchFish: (ok: boolean) => void;
+  crabDefeated: () => void;
+  digTreasure: () => void;
 }
 
 const FULL: Stats = { health: 100, hunger: 100, thirst: 100, energy: 100 };
@@ -109,7 +126,19 @@ const fresh = () => ({
   sailing: null,
   log: [] as LogLine[],
   startedAt: Date.now(),
+  weather: "clear" as Weather,
+  washed: [] as GameState["washed"],
+  dug: [] as number[],
+  skills: { forage: 0, survival: 0, sea: 0 } as Record<Skill, number>,
 });
+
+function rollWeather(day: number): Weather {
+  if (day < 2) return "clear";
+  const r = Math.random();
+  if (r < WEATHER.storm.chance) return "storm";
+  if (r < WEATHER.storm.chance + WEATHER.rain.chance) return "rain";
+  return "clear";
+}
 
 export const count = (inv: Partial<Record<ItemId, number>>, id: ItemId) => inv[id] ?? 0;
 
@@ -136,10 +165,12 @@ export const useGame = create<GameState>()(
         const s = get();
         if (s.screen !== "play" || s.sailing) return;
         const night = isNight(s.clock);
+        const w = WEATHER[s.weather];
+        const keep = get().perk("survival");
         const st = { ...s.stats };
-        st.hunger = clamp(st.hunger - DECAY.hunger * dt);
-        st.thirst = clamp(st.thirst - DECAY.thirst * dt);
-        st.energy = clamp(st.energy - DECAY.energy * dt * (night ? 1.6 : 1));
+        st.hunger = clamp(st.hunger - DECAY.hunger * dt * keep);
+        st.thirst = clamp(st.thirst - DECAY.thirst * dt * keep * w.thirst);
+        st.energy = clamp(st.energy - DECAY.energy * dt * (night ? 1.6 : 1) * w.energy);
         const starving = (st.hunger === 0 ? 1 : 0) + (st.thirst === 0 ? 1.5 : 0) + (st.energy === 0 ? 0.5 : 0);
         if (starving) st.health = clamp(st.health - starving * 0.9 * dt);
         else if (st.hunger > 60 && st.thirst > 60) st.health = clamp(st.health + 0.25 * dt);
@@ -150,7 +181,7 @@ export const useGame = create<GameState>()(
           day += 1;
         }
         set({ stats: st, clock, day });
-        if (day !== s.day) get().track({ days: 1 });
+        if (day !== s.day) get().newDay();
         if (st.health <= 0) set({ screen: "dead", panel: null });
       },
 
@@ -185,7 +216,10 @@ export const useGame = create<GameState>()(
         });
         const text = got.length ? `+ ${got.join(", ")}` : "Nothing useful here.";
         get().say(text, got.length ? "good" : "info");
-        if (total) get().track({ gathered: total, wood });
+        if (total) {
+          get().track({ gathered: total, wood });
+          get().xp("forage", 2);
+        }
         return text;
       },
 
@@ -197,8 +231,14 @@ export const useGame = create<GameState>()(
         if (food.hunger) st.hunger = clamp(st.hunger + food.hunger);
         if (food.thirst) st.thirst = clamp(st.thirst + food.thirst);
         if (food.health) st.health = clamp(st.health + food.health);
+        const sick = !!ITEMS[item].risk && Math.random() < ITEMS[item].risk!;
+        if (sick) {
+          st.health = clamp(st.health - 8);
+          st.thirst = clamp(st.thirst - 10);
+        }
         set({ stats: st, inventory: { ...s.inventory, [item]: count(s.inventory, item) - 1 } });
-        get().say(`You use ${ITEMS[item].name.toLowerCase()}.`, "good");
+        if (sick) get().say(`The raw ${ITEMS[item].name.toLowerCase().replace("raw ", "")} turns your stomach. Health -8. Cook it next time.`, "bad");
+        else get().say(`You use ${ITEMS[item].name.toLowerCase()}.`, "good");
         get().track({ meals: 1 });
         return true;
       },
@@ -207,6 +247,7 @@ export const useGame = create<GameState>()(
         const s = get();
         if (r.island !== undefined && r.island !== s.island) return { ok: false, reason: `Only on ${ISLANDS[r.island].name}` };
         if (r.makes === "beacon" && s.beaconLit) return { ok: false, reason: "Already lit" };
+        if (r.needsFire && !useHud.getState().nearFire) return { ok: false, reason: "Stand beside a campfire" };
         if (r.needsBoat !== undefined && s.boat !== r.needsBoat) {
           return { ok: false, reason: s.boat > r.needsBoat ? "Already built" : `Needs a ${["", "raft", "sailboat"][r.needsBoat]} first` };
         }
@@ -282,6 +323,7 @@ export const useGame = create<GameState>()(
         const dest = ISLANDS[to];
         if (to === s.island) return "You are already here.";
         if (s.boat < dest.needsBoat) return `Needs a ${["", "raft", "sailboat", "iron outrigger"][dest.needsBoat]}.`;
+        if (s.weather === "storm") return "The storm makes the sea too rough to sail. Wait for the weather to turn.";
         set({ sailing: { from: s.island, to, start: Date.now() }, panel: null });
         return "ok";
       },
@@ -291,7 +333,7 @@ export const useGame = create<GameState>()(
         if (!s.sailing) return;
         const dest = ISLANDS[s.sailing.to];
         const compass = count(s.inventory, "compass") > 0;
-        const cost = (Math.abs(dest.crossing - ISLANDS[s.sailing.from].crossing) + 6) * (compass ? 0.5 : 1);
+        const cost = (Math.abs(dest.crossing - ISLANDS[s.sailing.from].crossing) + 6) * (compass ? 0.5 : 1) * get().perk("sea");
         set({
           island: dest.id,
           sailing: null,
@@ -299,6 +341,7 @@ export const useGame = create<GameState>()(
         });
         get().say(`Landed on ${dest.name}. ${dest.blurb}${compass ? " The compass kept the crossing short." : ""}`, "info");
         get().track({ voyages: 1 }, { reached: dest.id });
+        get().xp("sea", 12);
       },
 
       track: (events, extra = {}) => {
@@ -331,6 +374,79 @@ export const useGame = create<GameState>()(
 
       setClaims: (c) => set((s) => ({ claims: { ...s.claims, ...c } })),
 
+      hurt: (amount, why) => {
+        const s = get();
+        if (s.screen !== "play") return;
+        const health = clamp(s.stats.health - amount);
+        set({ stats: { ...s.stats, health } });
+        get().say(why, "bad");
+        if (health <= 0) set({ screen: "dead", panel: null });
+      },
+
+      perk: (skill) => 1 - SKILLS[skill].per * (levelOf(get().skills[skill]) - 1),
+
+      xp: (skill, n) => {
+        const s = get();
+        const before = levelOf(s.skills[skill]);
+        const skills = { ...s.skills, [skill]: s.skills[skill] + n };
+        set({ skills });
+        const after = levelOf(skills[skill]);
+        if (after > before) get().say(`${SKILLS[skill].label} reached level ${after}: ${SKILLS[skill].perk}.`, "good");
+      },
+
+      newDay: () => {
+        const s = get();
+        const weather = rollWeather(s.day);
+        let washed = s.washed;
+        if (s.weather === "storm") {
+          const isl = getIsland(s.island);
+          const spots = isl.beach.filter((b) => walkable(isl.tiles[b.y][b.x]));
+          const made: GameState["washed"] = [];
+          for (let i = 0; i < 2 && spots.length; i++) {
+            const b = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
+            made.push({ id: `w-${s.island}-${s.day}-${i}`, island: s.island, x: b.x, y: b.y });
+          }
+          washed = [...s.washed, ...made].slice(-8);
+          if (made.length) get().say("The storm has passed. Crates washed up on the beach.", "good");
+        }
+        set({ weather, washed });
+        if (weather !== "clear") get().say(WEATHER[weather].note, weather === "storm" ? "bad" : "info");
+        get().track({ days: 1 });
+        get().xp("survival", 6);
+      },
+
+      catchFish: (ok) => {
+        const s = get();
+        if (!ok) {
+          get().say("The fish darts away.", "info");
+          return;
+        }
+        set({ inventory: { ...s.inventory, raw_fish: count(s.inventory, "raw_fish") + 1 }, stats: { ...s.stats, energy: clamp(s.stats.energy - 1.5) } });
+        get().say("+ 1 raw fish. Cook it at a campfire.", "good");
+        get().track({ fish: 1, gathered: 1 });
+        get().xp("forage", 3);
+      },
+
+      crabDefeated: () => {
+        const s = get();
+        set({ inventory: { ...s.inventory, crab_meat: count(s.inventory, "crab_meat") + 1 } });
+        get().say("+ 1 crab meat.", "good");
+        get().track({ crabs: 1 });
+        get().xp("survival", 3);
+      },
+
+      digTreasure: () => {
+        const s = get();
+        if (s.dug.includes(s.island)) return;
+        const loot = ISLANDS[s.island].treasure;
+        const inv = { ...s.inventory };
+        for (const [item, n] of Object.entries(loot) as [ItemId, number][]) inv[item] = count(inv, item) + n;
+        set({ inventory: inv, dug: [...s.dug, s.island] });
+        get().say(`You dig up a sea chest: ${Object.entries(loot).map(([k, n]) => `${n} ${ITEMS[k as ItemId].name.toLowerCase()}`).join(", ")}.`, "good");
+        get().track({ treasure: 1 });
+        get().xp("forage", 8);
+      },
+
       grant: (item, qty, note) => {
         const s = get();
         set({ inventory: { ...s.inventory, [item]: count(s.inventory, item) + qty } });
@@ -339,9 +455,20 @@ export const useGame = create<GameState>()(
     }),
     {
       name: "castaway-isles-save",
-      version: 2,
-      // Saves from before tasks existed get an empty tally.
-      migrate: (old) => ({ ...(old as object), tally: freshTally(), claims: {} }) as unknown as GameState,
+      version: 3,
+      // Older saves get the fields they did not have yet.
+      migrate: (old, v) => {
+        const o = old as Partial<GameState>;
+        return {
+          ...o,
+          tally: v < 2 ? freshTally() : o.tally,
+          claims: v < 2 ? {} : o.claims,
+          weather: o.weather ?? "clear",
+          washed: o.washed ?? [],
+          dug: o.dug ?? [],
+          skills: o.skills ?? { forage: 0, survival: 0, sea: 0 },
+        } as unknown as GameState;
+      },
       // Screen, open panel and an in-progress crossing are session state; the loading screen always runs first.
       partialize: ({ screen, panel, sailing, ...rest }) => {
         void screen;

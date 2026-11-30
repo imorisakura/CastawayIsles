@@ -5,8 +5,10 @@
 @AGENTS.md
 
 ## Rules
-- Visual language is set by `DESIGN.md` (driftwood plank and rope UI, 16-colour palette in `src/game/art.ts`, Pixelify Sans). Read it before any UI change. No gradients outside the palette, glass, glow, emoji, serif, em dashes.
-- All art is procedural pixel art painted from char maps in `src/game/art.ts` and `src/game/items-art.ts` (16 rows, equal widths, palette keys only). No external image assets.
+- Visual language is set by `DESIGN.md` (driftwood plank and rope UI, material colour ramps in `src/game/gfx/core.ts`, Pixelify Sans). Read it before any UI change. No smooth gradients, glass, blur glow, emoji, serif, em dashes.
+- All art is procedural pixel art drawn in code: terrain per pixel from the island height field (`src/game/gfx/terrain.ts`), props, boats and characters from shapes (`src/game/gfx/sprites.ts`), new item icons (`src/game/gfx/icons.ts`) and the older 16x16 char-map icons (`src/game/items-art.ts`). `src/game/art.ts` caches everything (`prepareArt`, `islandArt`, `islandThumb`). No external image assets.
+- `/` is the dApp landing (server component with client islands in `src/components/landing`), `/play` is the game. On-chain stats come from `/api/stats` (pool memos, cached 30 s).
+- Game time uses the real frame delta (`game.loop.rawDelta`, capped 0.25 s) and movement is sub-stepped; Phaser's smoothed delta slows the game on slow devices.
 - RLO is devnet only and has no monetary value. Every place that shows RLO says so. Never mainnet, never a price.
 - Wallets: Privy (Google login with embedded Solana wallet, or an external Solana wallet) when `NEXT_PUBLIC_PRIVY_APP_ID` is set, otherwise the labeled in-browser devnet test wallet. No seed phrase UI.
 - `TREASURY_SECRET_KEY` and `ORDER_SIGNING_SECRET` are server only (`src/lib/solana/server.ts`). Never `NEXT_PUBLIC_`, never in client code, never printed in logs or chat. `.secrets/` is gitignored.
@@ -18,9 +20,9 @@
 - In this container Node needs `NODE_USE_ENV_PROXY=1` for outbound RPC, and npm needs `--legacy-peer-deps`.
 
 ## Layout
-- `src/game` — data, art, world generation, store, Phaser scenes
-- `src/components` — title/loading screen, HUD, panels (pack, craft, chart, shop), end screen
+- `src/game` — data, world generation, store, Phaser scenes, art cache; `src/game/gfx` procedural art
+- `src/components` — title/loading screen, HUD, touch controls, panels (pack, craft, chart, shop, tasks), end screen; `src/components/landing` the dApp landing
 - `src/lib/solana` — config, server helpers, memo instruction
 - `src/lib/wallet` — wallet context, Privy and burner providers
-- `src/app/api` — `rlo` status, `faucet`, `shop/order`, `shop/submit`, `tasks`, `tasks/claim` routes
+- `src/app/api` — `rlo` status, `faucet`, `shop/order`, `shop/submit`, `tasks`, `tasks/claim`, `stats` routes
 - `scripts` — `deploy-rlo.mjs` (mint RLO on devnet), `print-treasury-key.mjs`

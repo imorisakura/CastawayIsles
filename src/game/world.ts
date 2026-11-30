@@ -1,4 +1,4 @@
-import { rng } from "./art";
+import { makeNoise, rng } from "./gfx/core";
 import { ISLANDS, type IslandDef, type NodeKind } from "./data";
 
 export const TILE = 16;
@@ -28,25 +28,40 @@ export interface Island {
   spawn: { x: number; y: number };
   /** Tile at the end of the dock, where the boat and the trader moor. */
   dockEnd: { x: number; y: number };
+  /** Buried treasure, dug up with a shovel. */
+  dig: { x: number; y: number };
+  /** Open beach tiles next to the water: crabs walk here, crates wash up here. */
+  beach: { x: number; y: number }[];
+  /** Shallow tiles next to the beach, where fish swim. */
+  shallows: { x: number; y: number }[];
 }
 
-/** Smooth value noise in [0, 1]. */
-function makeNoise(seed: number) {
-  const r = rng(seed);
-  const size = 64;
-  const grid = Array.from({ length: size * size }, () => r());
-  const at = (x: number, y: number) => grid[((y & 63) << 6) | (x & 63)];
-  const smooth = (t: number) => t * t * (3 - 2 * t);
-  return (x: number, y: number) => {
-    const xi = Math.floor(x);
-    const yi = Math.floor(y);
-    const tx = smooth(x - xi);
-    const ty = smooth(y - yi);
-    const a = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * tx;
-    const b = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * tx;
-    return a + (b - a) * ty;
+/**
+ * The island's height field in tile units (tile centres sit on whole numbers). Tiles are classified
+ * from it at their centres; the terrain painter samples it per pixel, so coastlines are organic but
+ * still match where the player can walk.
+ */
+export function heightField(def: IslandDef) {
+  const noise = makeNoise(def.seed);
+  const cx = MAP_W / 2;
+  const cy = MAP_H / 2 - 1;
+  const height = (x: number, y: number) => {
+    const dx = (x - cx) / (MAP_W * 0.42);
+    const dy = (y - cy) / (MAP_H * 0.4);
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const n = noise(x / 6, y / 6) * 0.55 + noise(x / 2.5, y / 2.5) * 0.2;
+    let h = 1.05 - d + (n - 0.38) * 0.7;
+    // Fade to deep water near the map edge.
+    const edge = Math.min(x - 1, y - 1, MAP_W - 2 - x, MAP_H - 2 - y);
+    if (edge < 6) h -= ((6 - edge) / 6) ** 2 * 0.45;
+    return h;
   };
+  const jungle = (x: number, y: number) => noise(x / 4 + 40, y / 4) < def.jungle + 0.35;
+  return { height, jungle, noise };
 }
+
+/** Height thresholds shared by tiles and pixels. */
+export const LEVEL = { deep: 0.08, shore: 0.2, grass: 0.33, jungle: 0.62 };
 
 const cache = new Map<number, Island>();
 
@@ -59,7 +74,7 @@ export function getIsland(id: number): Island {
 }
 
 function generate(def: IslandDef): Island {
-  const noise = makeNoise(def.seed);
+  const { height, jungle } = heightField(def);
   const r = rng(def.seed * 7 + 3);
   const tiles: T[][] = [];
   const cx = MAP_W / 2;
@@ -68,16 +83,12 @@ function generate(def: IslandDef): Island {
   for (let y = 0; y < MAP_H; y++) {
     const row: T[] = [];
     for (let x = 0; x < MAP_W; x++) {
-      const dx = (x - cx) / (MAP_W * 0.42);
-      const dy = (y - cy) / (MAP_H * 0.4);
-      const d = Math.sqrt(dx * dx + dy * dy);
-      const n = noise(x / 6, y / 6) * 0.55 + noise(x / 2.5, y / 2.5) * 0.2;
-      const h = 1.05 - d + (n - 0.38) * 0.7;
+      const h = height(x, y);
       let t: T;
-      if (h < 0.08) t = T.Deep;
-      else if (h < 0.2) t = T.Shallow;
-      else if (h < 0.33) t = T.Sand;
-      else if (h > 0.62 && noise(x / 4 + 40, y / 4) < def.jungle + 0.35) t = T.Jungle;
+      if (h < LEVEL.deep) t = T.Deep;
+      else if (h < LEVEL.shore) t = T.Shallow;
+      else if (h < LEVEL.grass) t = T.Sand;
+      else if (h > LEVEL.jungle && jungle(x, y)) t = T.Jungle;
       else t = T.Grass;
       // keep a clear deep-water border
       if (x < 2 || y < 2 || x > MAP_W - 3 || y > MAP_H - 3) t = T.Deep;
@@ -148,7 +159,31 @@ function generate(def: IslandDef): Island {
     for (let c = 0; c < count; c++) place(kind, wants[kind]);
   }
 
-  return { def, tiles, nodes, spawn, dockEnd };
+  const beach: Island["beach"] = [];
+  const shallows: Island["shallows"] = [];
+  for (let y = 2; y < MAP_H - 2; y++) {
+    for (let x = 2; x < MAP_W - 2; x++) {
+      const t = tiles[y][x];
+      if (t === T.Sand && nearWater(x, y) && !taken.has(key(x, y))) beach.push({ x, y });
+      if (t === T.Shallow && [tiles[y - 1][x], tiles[y + 1][x], tiles[y][x - 1], tiles[y][x + 1]].includes(T.Sand)) shallows.push({ x, y });
+    }
+  }
+  // Treasure: the open sand tile farthest from where you land.
+  let dig = spawn;
+  let far = -1;
+  for (let y = 3; y < MAP_H - 3; y++) {
+    for (let x = 3; x < MAP_W - 3; x++) {
+      if (tiles[y][x] !== T.Sand || taken.has(key(x, y)) || nearWater(x, y)) continue;
+      const d = Math.hypot(x - spawn.x, y - spawn.y) + r() * 3;
+      if (d > far) {
+        far = d;
+        dig = { x, y };
+      }
+    }
+  }
+  reserve(dig.x, dig.y);
+
+  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows };
 }
 
 export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock;

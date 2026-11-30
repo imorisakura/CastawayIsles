@@ -9,6 +9,12 @@ interface Hud {
   progress: number | null;
   /** True while the player stands at the end of the dock, where the boat is moored. */
   atDock: boolean;
+  /** True while the player stands beside a campfire (cooking needs it). */
+  nearFire: boolean;
+  setNearFire: (v: boolean) => void;
+  /** Screen flash when hurt, as a timestamp. */
+  hurtAt: number;
+  setHurt: () => void;
   /** Touch stick direction, each axis -1..1. */
   stick: { x: number; y: number };
   /** Touch button presses, counted so the scene can tell a new press from an old one. */
@@ -26,6 +32,10 @@ export const useHud = create<Hud>((set) => ({
   prompt: null,
   progress: null,
   atDock: false,
+  nearFire: false,
+  setNearFire: (nearFire) => set((s) => (s.nearFire === nearFire ? s : { nearFire })),
+  hurtAt: 0,
+  setHurt: () => set({ hurtAt: Date.now() }),
   stick: { x: 0, y: 0 },
   acts: 0,
   fires: 0,

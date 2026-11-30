@@ -5,7 +5,7 @@
  */
 
 export type TaskKind = "daily" | "weekly" | "once" | "survivor";
-export type Counter = "wood" | "gathered" | "crafted" | "meals" | "nights" | "voyages" | "days" | "fires" | "purchases";
+export type Counter = "wood" | "gathered" | "crafted" | "meals" | "nights" | "voyages" | "days" | "fires" | "purchases" | "fish" | "crabs" | "treasure";
 export type Counts = Partial<Record<Counter, number>>;
 
 /** What the game hands to a task to measure progress. Stale periods arrive already zeroed. */
@@ -38,12 +38,14 @@ export const TASKS: TaskDef[] = [
   { id: "d_wood", kind: "daily", label: "Woodcutter", desc: "Gather 25 wood.", icon: "item_wood", reward: 10, goal: 25, progress: (p) => n(p.day, "wood") },
   { id: "d_meals", kind: "daily", label: "Well fed", desc: "Eat or drink 6 times.", icon: "item_coconut", reward: 8, goal: 6, progress: (p) => n(p.day, "meals") },
   { id: "d_craft", kind: "daily", label: "Handiwork", desc: "Craft 3 items.", icon: "item_stone_axe", reward: 10, goal: 3, progress: (p) => n(p.day, "crafted") },
+  { id: "d_fish", kind: "daily", label: "Catch of the day", desc: "Spear 3 fish.", icon: "item_raw_fish", reward: 10, goal: 3, progress: (p) => n(p.day, "fish") },
   { id: "d_night", kind: "daily", label: "Safe night", desc: "Sleep by a campfire.", icon: "campfire_0", reward: 12, goal: 1, progress: (p) => n(p.day, "nights") },
 
   // Weekly
   { id: "w_gather", kind: "weekly", label: "Stockpile", desc: "Gather 300 materials of any kind.", icon: "item_stone", reward: 50, goal: 300, progress: (p) => n(p.week, "gathered") },
   { id: "w_voyage", kind: "weekly", label: "Island hopper", desc: "Make 6 sea crossings.", icon: "raft", reward: 40, goal: 6, progress: (p) => n(p.week, "voyages") },
   { id: "w_days", kind: "weekly", label: "Long haul", desc: "Live through 7 in-game days.", icon: "palm", reward: 60, goal: 7, progress: (p) => n(p.week, "days") },
+  { id: "w_crabs", kind: "weekly", label: "Crab wrangler", desc: "Fend off 10 crabs.", icon: "crab_0", reward: 35, goal: 10, progress: (p) => n(p.week, "crabs") },
   { id: "w_fires", kind: "weekly", label: "Fire keeper", desc: "Build 5 campfires.", icon: "campfire_1", reward: 30, goal: 5, progress: (p) => n(p.week, "fires") },
 
   // Once per wallet
@@ -51,6 +53,7 @@ export const TASKS: TaskDef[] = [
   { id: "o_fire", kind: "once", label: "First light", desc: "Build your first campfire.", icon: "item_campfire_kit", reward: 10, goal: 1, progress: (p) => Math.min(1, n(p.life, "fires")) },
   { id: "o_raft", kind: "once", label: "Shipwright", desc: "Build a raft.", icon: "raft", reward: 20, goal: 1, progress: (p) => (p.made.includes("raft") ? 1 : 0) },
   { id: "o_shop", kind: "once", label: "Marlo's customer", desc: "Buy anything from Marlo.", icon: "trader", reward: 10, goal: 1, progress: (p) => Math.min(1, n(p.life, "purchases")) },
+  { id: "o_treasure", kind: "once", label: "Treasure hunter", desc: "Dig up a buried sea chest.", icon: "chest", reward: 25, goal: 1, progress: (p) => Math.min(1, n(p.life, "treasure")) },
   { id: "o_palm", kind: "once", label: "Landfall", desc: "Reach Palm Atoll.", icon: "palm", reward: 20, goal: 1, progress: (p) => (p.reached.includes(1) ? 1 : 0) },
   { id: "o_iron", kind: "once", label: "Iron in the reef", desc: "Reach Iron Reef.", icon: "ore", reward: 35, goal: 1, progress: (p) => (p.reached.includes(2) ? 1 : 0) },
   { id: "o_beacon", kind: "once", label: "Last island", desc: "Reach Beacon Isle.", icon: "beacon_unlit", reward: 50, goal: 1, progress: (p) => (p.reached.includes(3) ? 1 : 0) },
