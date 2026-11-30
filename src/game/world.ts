@@ -52,8 +52,10 @@ export interface Island {
   summit: { x: number; y: number } | null;
   /** Open ground at the foot of the trail, where its signpost stands. */
   trailhead: { x: number; y: number } | null;
-  /** Cave mouth, if the island has a mountain. */
+  /** Cave mouth: at the foot of the mountain, or in a rock outcrop on islands without one. */
   cave: { x: number; y: number } | null;
+  /** True when the cave is in a free-standing rock outcrop (its sprite covers outcropTiles). */
+  outcrop: boolean;
   /** Undergrowth the player walks through, in pixels. */
   decor: { kind: "fern" | "tallgrass" | "beachgrass" | "pebbles"; x: number; y: number }[];
 }
@@ -193,6 +195,7 @@ function generate(def: IslandDef): Island {
     ore: (t) => t === T.Grass || t === T.Jungle,
     crate: (t) => t === T.Sand,
     spring: (t, x, y) => t === T.Grass && Math.hypot(x - cx, (y - cy) * 1.3) < 16,
+    mushroom: () => false,
   };
 
   const nodes: WorldNode[] = [];
@@ -261,12 +264,17 @@ function generate(def: IslandDef): Island {
       reserve(cave.x, cave.y + 1);
     }
   }
+  let outcrop = false;
   if (!cave) {
+    // A rock outcrop deep inland: needs open dry ground for its footprint and the doorstep.
     let far = -1;
-    for (let y = 4; y < MAP_H - 4; y++) {
+    for (let y = 5; y < MAP_H - 4; y++) {
       for (let x = 4; x < MAP_W - 4; x++) {
         const t = tiles[y][x];
         if ((t !== T.Jungle && t !== T.Grass) || taken.has(key(x, y))) continue;
+        let ok = true;
+        for (let oy = -3; oy <= 1 && ok; oy++) for (let ox = -2; ox <= 2 && ok; ox++) ok = (tiles[y + oy]?.[x + ox] === T.Grass || tiles[y + oy]?.[x + ox] === T.Jungle) && !taken.has(key(x + ox, y + oy));
+        if (!ok) continue;
         const d = Math.min(Math.hypot(x - hut.x, y - hut.y), Math.hypot(x - spawn.x, y - spawn.y)) + (t === T.Jungle ? 6 : 0) + r() * 2;
         if (d > far) {
           far = d;
@@ -274,6 +282,11 @@ function generate(def: IslandDef): Island {
         }
       }
     }
+  }
+  if (!cave) {
+    cave = { ...gem };
+    outcrop = true;
+    for (let oy = -3; oy <= 1; oy++) for (let ox = -2; ox <= 2; ox++) taken.add(key(gem.x + ox, gem.y + oy));
   }
   taken.add(key(gem.x, gem.y));
 
@@ -365,8 +378,11 @@ function generate(def: IslandDef): Island {
     else if (t === T.Sand && !nearWater(x, y)) decor.push({ kind: r() < 0.7 ? "beachgrass" : "pebbles", x: px, y: py });
   }
 
-  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor, gem, cave, trail, summit, trailhead };
+  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor, gem, cave, outcrop, trail, summit, trailhead };
 }
+
+/** Tiles a rock outcrop covers (solid); its cave mouth is the tile below them. */
+export const outcropTiles = (c: { x: number; y: number }) => [-1, 0, 1].flatMap((ox) => [-2, -1].map((oy) => `${c.x + ox},${c.y + oy}`));
 
 /** Tiles the hut stands on (solid). */
 export const hutTiles = (h: { x: number; y: number }) => [-1, 0, 1].flatMap((ox) => [-1, 0].map((oy) => `${h.x + ox},${h.y + oy}`));

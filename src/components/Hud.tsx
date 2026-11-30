@@ -31,6 +31,7 @@ export function Hud() {
   const setPanel = useGame((s) => s.setPanel);
   const sailing = useGame((s) => s.sailing);
   const weather = useGame((s) => s.weather);
+  const inside = useGame((s) => s.inside);
   const hurtAt = useHud((s) => s.hurtAt);
   const tally = useGame((s) => s.tally);
   const claims = useGame((s) => s.claims);
@@ -88,7 +89,7 @@ export function Hud() {
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="plank pointer-events-auto p-2 px-3 pt-3 text-right">
-            <p className="font-bold">{ISLANDS[island].name}</p>
+            <p className="font-bold">{inside ? `${inside.kind === "cave" ? "Cave of" : "Hut on"} ${ISLANDS[island].name}` : ISLANDS[island].name}</p>
             <p className="tabular-nums">
               Day {day}, {String(hour).padStart(2, "0")}:00{night ? ", night" : ""}
             </p>

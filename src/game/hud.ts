@@ -20,6 +20,9 @@ interface Hud {
   setGemFound: (id: number | null) => void;
   /** Sleep in progress: where, and when it started (drives the eyelid overlay). */
   sleep: { where: "hut" | "fire"; at: number } | null;
+  /** Which doorway to put the player at when coming back out of a room. */
+  returnTo: { place: "hut" | "cave"; island: number } | null;
+  setReturnTo: (p: { place: "hut" | "cave"; island: number } | null) => void;
   startSleep: (where: "hut" | "fire") => void;
   endSleep: () => void;
   /** Touch stick direction, each axis -1..1. */
@@ -46,6 +49,8 @@ export const useHud = create<Hud>((set) => ({
   gemFound: null,
   setGemFound: (gemFound) => set({ gemFound }),
   sleep: null,
+  returnTo: null,
+  setReturnTo: (returnTo) => set({ returnTo }),
   startSleep: (where) => set((s) => (s.sleep ? s : { sleep: { where, at: Date.now() } })),
   endSleep: () => set({ sleep: null }),
   stick: { x: 0, y: 0 },
