@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DAY_SECONDS, DECAY, GEM_REWARD, ISLANDS, ITEMS, NODES, RECIPES, SKILLS, WEATHER, levelOf, type ItemId, type NodeKind, type Recipe, type Skill, type Weather } from "./data";
 import { useHud } from "./hud";
+import { sfx } from "./audio";
 import { getIsland, walkable } from "./world";
 import { rng } from "./gfx/core";
 import { TASKS, dayKey, weekKey, type Counter, type Counts, type Progress } from "./tasks";
@@ -254,6 +255,7 @@ export const useGame = create<GameState>()(
           st.thirst = clamp(st.thirst - 10);
         }
         set({ stats: st, inventory: { ...s.inventory, [item]: count(s.inventory, item) - 1 } });
+        sfx(food.thirst && !food.hunger ? "drink" : "eat");
         if (sick) get().say(`The raw ${ITEMS[item].name.toLowerCase().replace("raw ", "")} turns your stomach. Health -8. Cook it next time.`, "bad");
         else get().say(`You use ${ITEMS[item].name.toLowerCase()}.`, "good");
         get().track({ meals: 1 });
@@ -279,6 +281,7 @@ export const useGame = create<GameState>()(
         const r = RECIPES.find((x) => x.id === id)!;
         const check = get().canCraft(r);
         if (!check.ok) return check.reason!;
+        sfx("craft");
         const s = get();
         const inv = { ...s.inventory };
         for (const [item, n] of Object.entries(r.needs) as [ItemId, number][]) inv[item] = count(inv, item) - n;
@@ -436,7 +439,10 @@ export const useGame = create<GameState>()(
         const skills = { ...s.skills, [skill]: s.skills[skill] + n };
         set({ skills });
         const after = levelOf(skills[skill]);
-        if (after > before) get().say(`${SKILLS[skill].label} reached level ${after}: ${SKILLS[skill].perk}.`, "good");
+        if (after > before) {
+          get().say(`${SKILLS[skill].label} reached level ${after}: ${SKILLS[skill].perk}.`, "good");
+          sfx("levelup");
+        }
       },
 
       newDay: () => {

@@ -3,6 +3,8 @@
 import { ISLANDS } from "@/game/data";
 import { useGame } from "@/game/store";
 import { Diorama } from "./landing/Diorama";
+import { useEffect } from "react";
+import { setMood, sfx } from "@/game/audio";
 
 export function EndScreen() {
   const screen = useGame((s) => s.screen);
@@ -10,6 +12,12 @@ export function EndScreen() {
   const island = useGame((s) => s.island);
   const newGame = useGame((s) => s.newGame);
   const setScreen = useGame((s) => s.setScreen);
+  useEffect(() => {
+    if (screen === "rescued") {
+      setMood("title");
+      sfx("fanfare");
+    } else if (screen === "dead") setMood("sleep");
+  }, [screen]);
   if (screen !== "rescued" && screen !== "dead") return null;
   const rescued = screen === "rescued";
   return (

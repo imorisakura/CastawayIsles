@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { DAY_SECONDS } from "@/game/data";
 import { useHud } from "@/game/hud";
 import { isNight, useGame } from "@/game/store";
+import { sfx } from "@/game/audio";
 
 const CLOSE = 1100;
 const DARK = 1500;
@@ -44,10 +45,16 @@ export function SleepOverlay() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const speed = reduced ? 3 : 1;
     let raf = 0;
+    let woke = false;
+    sfx("sleep");
     const start = performance.now();
     const loop = (now: number) => {
       const el = (now - start) * speed;
       setT(el);
+      if (el >= CLOSE + DARK && !woke) {
+        woke = true;
+        sfx("wake");
+      }
       if (el >= CLOSE && !done.current) {
         done.current = true;
         if (sleep.where === "hut") useGame.getState().sleepHut();

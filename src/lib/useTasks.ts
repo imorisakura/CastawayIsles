@@ -5,6 +5,7 @@ import { useGame } from "@/game/store";
 import { TASK_BY_ID, periodOf, type TaskKind } from "@/game/tasks";
 import { useWallet } from "@/lib/wallet/context";
 import { announceRlo } from "@/lib/useRlo";
+import { sfx } from "@/game/audio";
 
 interface Meta {
   configured: boolean;
@@ -53,6 +54,7 @@ export function useTasks() {
         if (d.signature) setClaims({ [claimKey(wallet.address, taskId, d.period ?? period(task.kind))]: d.signature });
         if (!r.ok) throw new Error(d.error ?? "Claim failed");
         announceRlo();
+        sfx("coin");
         return d as { signature: string; reward: number };
       } finally {
         setBusy(null);

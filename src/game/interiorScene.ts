@@ -7,6 +7,7 @@ import { SHADOW_GAP } from "./gfx/sprites";
 import { useHud } from "./hud";
 import { R, getRoom, roomWalkable, type Room } from "./interior";
 import { FONT, hex, registerArt, zoomFor } from "./sceneKit";
+import { setMood, sfx } from "./audio";
 import { count, isNight, useGame } from "./store";
 import type { WorldNode } from "./world";
 
@@ -47,6 +48,8 @@ export class InteriorScene extends Phaser.Scene {
   private seenActs = 0;
   private leaving = false;
   private ready = false;
+  private stepT = 0;
+  private workT = 0;
 
   constructor() {
     super("interior");
@@ -204,6 +207,7 @@ export class InteriorScene extends Phaser.Scene {
     this.leaving = true;
     const g = useGame.getState();
     const isl = this.room.island;
+    sfx("door");
     this.cameras.main.fadeOut(350, 7, 9, 13);
     this.cameras.main.once("camerafadeoutcomplete", () => {
       g.setInside(null);
@@ -222,10 +226,14 @@ export class InteriorScene extends Phaser.Scene {
       this.chips.explode(14, gs.x, gs.y - 6);
       this.tweens.add({ targets: gs, y: gs.y - 14, alpha: 0, duration: 700, onComplete: () => gs.destroy() });
       this.gemSpr = undefined;
+      sfx("gem");
       return g.findGem();
     }
     if (t.kind === "chest") {
-      if (g.lootChest(`${this.room.kind}-${this.room.island}`, CAVE_LOOT[this.room.island] ?? CAVE_LOOT[0])) this.chestSpr?.setTexture("crate_open");
+      if (g.lootChest(`${this.room.kind}-${this.room.island}`, CAVE_LOOT[this.room.island] ?? CAVE_LOOT[0])) {
+        this.chestSpr?.setTexture("crate_open");
+        sfx("chest");
+      }
       return;
     }
     const def = NODES[t.node.kind as NodeKind];
@@ -242,6 +250,7 @@ export class InteriorScene extends Phaser.Scene {
     const hud = useHud.getState();
     if (!hud.sleep) g.tick(dt);
     const room = this.room;
+    setMood(hud.sleep ? "sleep" : room.kind === "cave" ? "cave" : "hut", g.weather);
 
     // Light: caves are dark all day; the hut dims at night and the lamp glows.
     const night = isNight(g.clock);
@@ -290,6 +299,11 @@ export class InteriorScene extends Phaser.Scene {
         this.work.t += dt;
         hud.setProgress(Math.min(1, this.work.t / this.work.dur));
         this.player.play(`work_${this.facing}`, true);
+        this.workT += dt;
+        if (this.workT > 0.42) {
+          this.workT = 0;
+          sfx(this.work.target.kind === "node" && this.work.target.node.kind === "mushroom" ? "rustle" : "rock");
+        }
         if (this.work.t >= this.work.dur) {
           const t = this.work.target;
           this.work = null;
@@ -297,6 +311,7 @@ export class InteriorScene extends Phaser.Scene {
           if (t.kind === "node") {
             const n = t.node;
             g.harvest(n.id, n.kind as NodeKind);
+            sfx("pickup");
             this.chips.setTexture(n.kind === "mushroom" ? "chip_leaf" : "chip_stone");
             this.chips.explode(7, n.x * T + 8, n.y * T + 8);
             this.sprites.get(n.id)?.setVisible(false);
@@ -334,6 +349,11 @@ export class InteriorScene extends Phaser.Scene {
       if (vy && foot(this.player.x, ny)) this.player.y = ny;
     }
     if (vx || vy) {
+      this.stepT += dt;
+      if (this.stepT > 0.3) {
+        this.stepT = 0;
+        sfx(room.kind === "cave" ? "step_stone" : "step_wood");
+      }
       if (Math.abs(vx) > Math.abs(vy)) {
         this.facing = "side";
         this.flip = vx < 0;
