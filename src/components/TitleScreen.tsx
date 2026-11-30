@@ -68,7 +68,7 @@ export function TitleScreen({ onPhaser }: { onPhaser: (mod: typeof import("@/gam
     <div className="fixed inset-0 z-20 overflow-y-auto">
       {artReady ? <Diorama className="fixed inset-0" /> : <div className="fixed inset-0 bg-abyss" />}
       <div className="relative flex min-h-full flex-col items-center justify-between px-4 py-8 sm:py-12">
-        <Link href="/" className="board board-cloth !min-h-9 absolute top-3 left-3 text-xs">
+        <Link href="/" className="board board-cloth !min-h-9 absolute top-3 left-3 text-sm">
           Harbour
         </Link>
         <div className="text-center">
@@ -116,7 +116,7 @@ export function TitleScreen({ onPhaser }: { onPhaser: (mod: typeof import("@/gam
                 <div className="flex flex-col gap-2">
                   <p>Sign in to trade with Marlo for RLO, a Solana devnet test token with no value. Playing needs no sign-in.</p>
                   <button className="board board-sea" onClick={wallet.login}>
-                    {wallet.mode === "privy" ? "Sign in with Google or a Solana wallet" : "Create a devnet test wallet"}
+                    {wallet.mode === "privy" ? "Sign in with Google or a Solana wallet" : "Connect a Solana wallet"}
                   </button>
                 </div>
               )}

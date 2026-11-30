@@ -11,8 +11,8 @@ export function WalletChip() {
   const { info } = useRlo();
   if (!wallet.address) {
     return (
-      <button className="board board-sea pointer-events-auto text-xs" onClick={wallet.login}>
-        Sign in for the RLO shop
+      <button className="board board-sea pointer-events-auto text-sm" onClick={wallet.login}>
+        Connect wallet for RLO
       </button>
     );
   }
@@ -23,9 +23,9 @@ export function WalletChip() {
         <span className="tabular-nums">{shortAddress(wallet.address)}</span>
         <Rlo amount={info?.balance ?? "…"} />
       </p>
-      <p className="text-[10px] opacity-70">Solana devnet, test token</p>
+      <p className="text-xs opacity-70">Solana devnet, test token</p>
       {info?.configured && !info.faucet && (
-        <button className="board board-sun mt-1 !min-h-7 w-full justify-center text-xs" onClick={() => useGame.getState().setPanel("tasks")}>
+        <button className="board board-sun mt-1 !min-h-7 w-full justify-center text-sm" onClick={() => useGame.getState().setPanel("tasks")}>
           Starter faucet ready
         </button>
       )}

@@ -14,7 +14,7 @@ come from that world: sand, surf, palm wood, rope, sailcloth, the trader's boat.
 | The world is painted per pixel from each island's height field; collision uses the same field at tile centres | Organic coastlines that still match where you can walk. |
 | Realism comes from light, not from more colours: shallows show the sandy bottom, objects cast silhouette shadows away from the sun, the ground darkens where things stand on it, light changes colour through the day, and cloud shadows drift over the island | Reads as a real place while every surface stays on its material ramp. |
 | UI panels are driftwood planks with rope lashing; buttons are painted boards | The player builds a boat from these materials, so the UI is made of them too. |
-| One pixel font, Pixelify Sans (OFL), for all text; numbers are tabular | Text sits on the same pixel grid as the art. |
+| Pixelify Sans (OFL) for titles, buttons and big numbers; Inter (OFL) for everything people read; numbers are tabular | The pixel face carries the look, but small pixel text is hard to read on phones and screen shares. |
 | RLO amounts are always shown with a coin glyph and the word "devnet" near any wallet action | RLO is a devnet test token with no value; the player must never wonder whether it is real money. |
 | Motion is the sea: waves loop, palms sway, the day turns to night. UI moves only when it reports a change (an item gained, a stat dropping) | Ambient loops belong to the world, not to the interface. |
 | Every stat bar pairs colour with an icon and a number | Readable on a compressed screen share, and not reliant on colour alone. |

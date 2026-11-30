@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DAY_SECONDS, DECAY, ISLANDS, ITEMS, NODES, RECIPES, SKILLS, WEATHER, levelOf, type ItemId, type NodeKind, type Recipe, type Skill, type Weather } from "./data";
+import { DAY_SECONDS, DECAY, GEM_REWARD, ISLANDS, ITEMS, NODES, RECIPES, SKILLS, WEATHER, levelOf, type ItemId, type NodeKind, type Recipe, type Skill, type Weather } from "./data";
 import { useHud } from "./hud";
 import { getIsland, walkable } from "./world";
 import { rng } from "./gfx/core";
@@ -36,9 +36,10 @@ export interface Tally {
   /** Longest single run, in days. */
   bestDay: number;
   rescues: number;
+  gems: number[];
 }
 
-const freshTally = (): Tally => ({ life: {}, day: { key: dayKey(), c: {} }, week: { key: weekKey(), c: {} }, made: [], reached: [0], bestDay: 1, rescues: 0 });
+const freshTally = (): Tally => ({ life: {}, day: { key: dayKey(), c: {} }, week: { key: weekKey(), c: {} }, made: [], reached: [0], bestDay: 1, rescues: 0, gems: [] });
 
 /** Task progress with stale daily and weekly periods reset to zero. */
 export function progressOf(t: Tally, now = new Date()): Progress {
@@ -50,6 +51,7 @@ export function progressOf(t: Tally, now = new Date()): Progress {
     reached: t.reached,
     bestDay: t.bestDay,
     rescues: t.rescues,
+    gems: t.gems ?? [],
   };
 }
 
@@ -108,6 +110,8 @@ interface GameState {
   catchFish: (ok: boolean) => void;
   crabDefeated: () => void;
   digTreasure: () => void;
+  /** Picks up the island's hidden gem (once per browser). */
+  findGem: () => void;
 }
 
 const FULL: Stats = { health: 100, hunger: 100, thirst: 100, energy: 100 };
@@ -391,6 +395,7 @@ export const useGame = create<GameState>()(
           reached: extra.reached !== undefined && !t.reached.includes(extra.reached) ? [...t.reached, extra.reached] : t.reached,
           bestDay: Math.max(t.bestDay, s.day),
           rescues: t.rescues + (extra.rescued ? 1 : 0),
+          gems: t.gems ?? [],
         };
         set({ tally });
         const after = progressOf(tally, now);
@@ -464,6 +469,15 @@ export const useGame = create<GameState>()(
         get().xp("survival", 3);
       },
 
+      findGem: () => {
+        const s = get();
+        const gems = s.tally.gems ?? [];
+        if (gems.includes(s.island)) return;
+        set({ tally: { ...s.tally, gems: [...gems, s.island] } });
+        get().say(`You found the hidden gem of ${ISLANDS[s.island].name}! Claim ${GEM_REWARD} devnet RLO.`, "good");
+        useHud.getState().setGemFound(s.island);
+      },
+
       digTreasure: () => {
         const s = get();
         if (s.dug.includes(s.island)) return;
@@ -490,7 +504,7 @@ export const useGame = create<GameState>()(
         const o = old as Partial<GameState>;
         return {
           ...o,
-          tally: v < 2 ? freshTally() : o.tally,
+          tally: v < 2 ? freshTally() : { ...o.tally!, gems: o.tally?.gems ?? [] },
           claims: v < 2 ? {} : o.claims,
           weather: o.weather ?? "clear",
           washed: o.washed ?? [],

@@ -31,6 +31,10 @@ What tries to stop you (Normal difficulty):
 - **Weather** is rolled each dawn: rain halves thirst but tires you, storms keep every boat in harbour and wash two crates ashore when they pass.
 - **Nights** are dark. Campfires, the lit beacon, hut windows and Marlo's lantern push the dark back.
 
+Wreck Cay and Palm Atoll each have a **mountain**: rock too steep to climb, with a cave at its foot.
+
+**Hidden gems**: one per island, in the mountain caves on Wreck Cay and Palm Atoll and deep inland on Iron Reef and Beacon Isle. A gem only glints when you are within a few tiles. Picking it up lets you claim **1000 RLO** (devnet test token) once per wallet, from the gem card or the Tasks panel.
+
 Every island has a **hut** a short walk from the dock, joined to the spring by a worn path. In the evening or at night, sleep there until dawn (energy full, health +30); by day, nap for two hours (energy +45).
 
 Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
@@ -104,6 +108,10 @@ Prices and stock are tuned so supplies save time and lives without skipping the 
 | `ORDER_SIGNING_SECRET` | **server only**, optional | HMAC secret for shop orders |
 
 To copy the treasury secret into Vercel, run `node scripts/print-treasury-key.mjs` on your own machine and paste it straight into the Vercel dashboard. Never commit it or share it.
+
+## Wallets
+
+Without a Privy app ID, the game lists every Solana wallet installed in the browser through Wallet Standard (Phantom, Solflare, Backpack and others) and connects to the one you pick; on a phone it offers to open the page inside Phantom or Solflare. A devnet test wallet kept in the browser is offered as a no-install option. Wallets only sign; the server sends every transaction and pays its fee. Set your wallet to devnet so it shows your RLO (Phantom: Settings, Developer settings, Testnet mode, Solana Devnet).
 
 ## Privy setup
 

@@ -129,7 +129,7 @@ export function TokenCard() {
           <span className="font-semibold">Mint</span>
           <code className="min-w-0 flex-1 truncate">{s.mint}</code>
           <button
-            className="board board-cloth !min-h-8 text-xs"
+            className="board board-cloth !min-h-8 text-sm"
             onClick={() => {
               void navigator.clipboard?.writeText(s.mint!);
               setCopied(true);
@@ -138,7 +138,7 @@ export function TokenCard() {
           >
             {copied ? "Copied" : "Copy"}
           </button>
-          <a className="board board-sea !min-h-8 text-xs" href={explorerAddress(s.mint)} target="_blank" rel="noopener noreferrer">
+          <a className="board board-sea !min-h-8 text-sm" href={explorerAddress(s.mint)} target="_blank" rel="noopener noreferrer">
             Explorer
           </a>
         </div>

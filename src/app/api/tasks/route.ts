@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const now = new Date();
   const base = {
     configured: !!(getMint() && getTreasury()),
-    periods: { daily: dayKey(now), weekly: weekKey(now), once: "once", survivor: "once" },
+    periods: { daily: dayKey(now), weekly: weekKey(now), once: "once", survivor: "once", gem: "once" },
     resets: { daily: nextReset("daily", now), weekly: nextReset("weekly", now) },
     claimed: {} as Record<string, string>,
   };

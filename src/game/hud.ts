@@ -15,6 +15,9 @@ interface Hud {
   /** Screen flash when hurt, as a timestamp. */
   hurtAt: number;
   setHurt: () => void;
+  /** Island whose gem was just found (shows the claim card), or null. */
+  gemFound: number | null;
+  setGemFound: (id: number | null) => void;
   /** Touch stick direction, each axis -1..1. */
   stick: { x: number; y: number };
   /** Touch button presses, counted so the scene can tell a new press from an old one. */
@@ -36,6 +39,8 @@ export const useHud = create<Hud>((set) => ({
   setNearFire: (nearFire) => set((s) => (s.nearFire === nearFire ? s : { nearFire })),
   hurtAt: 0,
   setHurt: () => set({ hurtAt: Date.now() }),
+  gemFound: null,
+  setGemFound: (gemFound) => set({ gemFound }),
   stick: { x: 0, y: 0 },
   acts: 0,
   fires: 0,

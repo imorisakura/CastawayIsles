@@ -33,12 +33,12 @@ export function Nav() {
         </ul>
         <div className="ml-auto flex items-center gap-2">
           {wallet.address ? (
-            <button className="board board-cloth !min-h-9 hidden text-xs sm:inline-flex" onClick={() => wallet.logout()} title="Sign out">
+            <button className="board board-cloth !min-h-9 hidden text-sm sm:inline-flex" onClick={() => wallet.logout()} title="Sign out">
               {shortAddress(wallet.address)}
             </button>
           ) : (
-            <button className="board board-sea !min-h-9 hidden text-xs sm:inline-flex" onClick={wallet.login}>
-              {wallet.mode === "privy" ? "Sign in" : "Devnet wallet"}
+            <button className="board board-sea !min-h-9 hidden text-sm sm:inline-flex" onClick={wallet.login}>
+              {wallet.mode === "privy" ? "Sign in" : "Connect wallet"}
             </button>
           )}
           <Link href="/play" className="board board-sun !min-h-9 text-sm">
