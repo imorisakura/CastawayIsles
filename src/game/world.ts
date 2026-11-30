@@ -16,6 +16,8 @@ export enum T {
   Mountain = 6,
   /** The mouth of a mountain cave: walkable. */
   Cave = 7,
+  /** A trail cut into the mountain: walkable. */
+  Trail = 8,
 }
 
 export interface WorldNode {
@@ -44,6 +46,12 @@ export interface Island {
   paths: { x: number; y: number }[][];
   /** The hidden gem's tile (a cave mouth on islands with a mountain). */
   gem: { x: number; y: number };
+  /** Tiles of the switchback trail up the mountain, foot to summit, in order. */
+  trail: { x: number; y: number }[];
+  /** The summit lookout, if the island has a mountain. */
+  summit: { x: number; y: number } | null;
+  /** Open ground at the foot of the trail, where its signpost stands. */
+  trailhead: { x: number; y: number } | null;
   /** Cave mouth, if the island has a mountain. */
   cave: { x: number; y: number } | null;
   /** Undergrowth the player walks through, in pixels. */
@@ -269,6 +277,75 @@ function generate(def: IslandDef): Island {
   }
   taken.add(key(gem.x, gem.y));
 
+  // A switchback trail from the foot of the mountain to its summit.
+  const trail: Island["trail"] = [];
+  let summit: Island["summit"] = null;
+  let trailhead: Island["trailhead"] = null;
+  if (def.mountain) {
+    let peak = { x: 0, y: 0 };
+    let top = -1;
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) if (tiles[y][x] === T.Mountain && mount(x, y) > top) ((top = mount(x, y)), (peak = { x, y }));
+    let start: { x: number; y: number } | null = null;
+    let gate: { x: number; y: number } | null = null;
+    let best = 1e9;
+    for (let y = 3; y < MAP_H - 4; y++) {
+      for (let x = 3; x < MAP_W - 3; x++) {
+        if (tiles[y][x] !== T.Mountain) continue;
+        // An entrance on any side: a mountain tile with open ground next to it, away from the cave.
+        const side = [
+          [0, 1],
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+        ].find(([dx, dy]) => dry(tiles[y + dy]?.[x + dx]) && !taken.has(key(x + dx, y + dy)));
+        if (!side || (cave && Math.hypot(x - cave.x, y - cave.y) < 5) || Math.hypot(x - peak.x, y - peak.y) < 4) continue;
+        const score = Math.hypot(x - hut.x, y - hut.y) + (side[1] === 1 ? 0 : 3);
+        if (score < best) {
+          best = score;
+          start = { x, y };
+          gate = { x: x + side[0], y: y + side[1] };
+        }
+      }
+    }
+    if (start) {
+      trailhead = gate;
+      // Waypoints climb a few rows at a time, swinging left and right: a switchback.
+      const pts = [start];
+      const rows = start.y - peak.y;
+      const legs = Math.max(2, Math.round(rows / 3));
+      for (let i = 1; i < legs; i++) {
+        const u = i / legs;
+        const y = Math.round(start.y - rows * u);
+        const x = Math.round(start.x + (peak.x - start.x) * u + (i % 2 ? 3 : -3));
+        pts.push({ x: tiles[y]?.[x] === T.Mountain ? x : Math.round(start.x + (peak.x - start.x) * u), y });
+      }
+      pts.push(peak);
+      const carve = (x: number, y: number) => {
+        if (tiles[y]?.[x] === T.Mountain || tiles[y]?.[x] === T.Trail) {
+          if (tiles[y][x] !== T.Trail) trail.push({ x, y });
+          tiles[y][x] = T.Trail;
+        }
+      };
+      for (let i = 0; i < pts.length - 1; i++) {
+        let { x, y } = pts[i];
+        const b = pts[i + 1];
+        carve(x, y);
+        // Across first, then up: 4-connected so the path is always walkable.
+        while (x !== b.x) {
+          x += Math.sign(b.x - x);
+          carve(x, y);
+        }
+        while (y !== b.y) {
+          y += Math.sign(b.y - y);
+          carve(x, y);
+        }
+      }
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) carve(peak.x + ox, peak.y + oy);
+      summit = peak;
+      reserve(start.x, start.y + 1);
+    }
+  }
+
   // Worn paths: dock to hut door, and on to the nearest spring.
   const paths: Island["paths"] = [[{ x: spawn.x, y: spawn.y + 1 }, { x: spawn.x, y: spawn.y - 1 }, { x: hut.x, y: hut.y + 1 }]];
   const springs = nodes.filter((n) => n.kind === "spring").sort((a, b) => Math.hypot(a.x - hut.x, a.y - hut.y) - Math.hypot(b.x - hut.x, b.y - hut.y));
@@ -288,10 +365,10 @@ function generate(def: IslandDef): Island {
     else if (t === T.Sand && !nearWater(x, y)) decor.push({ kind: r() < 0.7 ? "beachgrass" : "pebbles", x: px, y: py });
   }
 
-  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor, gem, cave };
+  return { def, tiles, nodes, spawn, dockEnd, dig, beach: beach.filter((b) => !(b.x === dig.x && b.y === dig.y)), shallows, hut, paths, decor, gem, cave, trail, summit, trailhead };
 }
 
 /** Tiles the hut stands on (solid). */
 export const hutTiles = (h: { x: number; y: number }) => [-1, 0, 1].flatMap((ox) => [-1, 0].map((oy) => `${h.x + ox},${h.y + oy}`));
 
-export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock || t === T.Cave;
+export const walkable = (t: T | undefined) => t === T.Sand || t === T.Grass || t === T.Jungle || t === T.Dock || t === T.Cave || t === T.Trail;

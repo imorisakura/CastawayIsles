@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { EndScreen } from "@/components/EndScreen";
 import { GemFound } from "@/components/GemFound";
+import { SleepOverlay } from "@/components/SleepOverlay";
 import { GameView } from "@/components/GameView";
 import { Hud } from "@/components/Hud";
 import { TitleScreen } from "@/components/TitleScreen";
@@ -29,6 +30,7 @@ export default function Home() {
           <GameView mod={mod} />
           <Hud />
           <GemFound />
+          <SleepOverlay />
           {panel && (
             <div
               className="fixed inset-0 z-30 grid place-items-center bg-ink/45 p-3"

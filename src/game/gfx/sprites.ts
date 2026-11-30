@@ -879,6 +879,39 @@ function gem(frame: number) {
   return p.outline("#062a2a");
 }
 
+/** A wooden signpost pointing up the mountain trail. */
+function signpost() {
+  const p = new Px(18, 22);
+  p.rect(8, 8, 2, 14, COL.bark);
+  p.rect(8, 8, 1, 14, COL.barkLight);
+  for (let y = 3; y < 9; y++) for (let x = 2; x < 16; x++) p.set(x + (y < 6 ? 0 : 0), y, (x + y) % 5 === 0 ? COL.wood : y === 3 ? COL.woodLight : COL.wood);
+  p.set(16, 5, COL.wood);
+  p.set(16, 6, COL.wood);
+  p.set(17, 5, COL.wood);
+  // A little mountain painted on the board
+  p.line(4, 7, 7, 4, COL.ink);
+  p.line(7, 4, 10, 7, COL.ink);
+  p.line(9, 6, 11, 5, COL.ink);
+  p.line(11, 5, 13, 7, COL.ink);
+  return p.outline();
+}
+
+/** A summit cairn: stacked stones with a sailcloth pennant on a pole. */
+function cairn(frame: number) {
+  const p = new Px(20, 30);
+  const stones: [number, number, number, number][] = [
+    [10, 26, 7, 3],
+    [9, 22, 5.5, 2.6],
+    [10.5, 18.5, 4.2, 2.2],
+    [10, 15.5, 3, 1.8],
+  ];
+  for (const [x, y, rx, ry] of stones) p.ellipse(x, y, rx, ry, (px, py, nx, ny) => ramp(ROCK, 0.6 - (nx + ny) * 0.35, px, py));
+  p.rect(10, 2, 1, 13, COL.barkDeep);
+  const wave = frame ? 1 : 0;
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 7 - y; x++) p.set(11 + x, 3 + y + (x > 3 ? wave : 0), y < 2 ? COL.coral : COL.cloth);
+  return p.outline();
+}
+
 /** Every world sprite as a named canvas. */
 export function buildSprites(): Record<string, HTMLCanvasElement> {
   const out: Record<string, HTMLCanvasElement> = {};
@@ -929,6 +962,8 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   add("gull", gull(0));
   add("dig_spot", digSpot());
   add("icon_rain", rainCloud());
+  for (let f = 0; f < 2; f++) add(`cairn_${f}`, cairn(f));
+  add("signpost", signpost());
   for (let f = 0; f < 4; f++) add(`gem_${f}`, gem(f));
   add("chest", chest());
   for (const w of [8, 12, 18, 26]) out[`shadow_${w}`] = shadow(w).canvas();
@@ -944,7 +979,7 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   }
   // Cast shadows for everything that stands up.
   for (const k of Object.keys(bufs)) {
-    if (!/^(palm_|bush|rock_|ore_|crate|beacon_unlit|beacon_lit_0|hut$|spring_0|player_)/.test(k)) continue;
+    if (!/^(palm_|bush|rock_|ore_|crate|beacon_unlit|beacon_lit_0|hut$|spring_0|player_|cairn_0|signpost)/.test(k)) continue;
     const { shadow: sh, gap } = castShadow(bufs[k]);
     out[`${k}_sh`] = sh.canvas();
     SHADOW_GAP[k] = gap;

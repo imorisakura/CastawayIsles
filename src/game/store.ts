@@ -112,6 +112,8 @@ interface GameState {
   digTreasure: () => void;
   /** Picks up the island's hidden gem (once per browser). */
   findGem: () => void;
+  /** Reaching a summit cairn: counts once per island per run. */
+  reachSummit: () => void;
 }
 
 const FULL: Stats = { health: 100, hunger: 100, thirst: 100, energy: 100 };
@@ -306,10 +308,10 @@ export const useGame = create<GameState>()(
 
       rest: () => {
         const s = get();
-        const toDawn = s.clock > DAY_SECONDS * 0.06 ? DAY_SECONDS - s.clock + DAY_SECONDS * 0.08 : DAY_SECONDS * 0.08 - s.clock;
+        const toDawn = s.clock > DAY_SECONDS * 0.06 ? DAY_SECONDS - s.clock + DAY_SECONDS * 0.1 : DAY_SECONDS * 0.1 - s.clock;
         const hours = toDawn / DAY_SECONDS;
         set({
-          clock: DAY_SECONDS * 0.08,
+          clock: DAY_SECONDS * 0.1,
           day: s.clock > DAY_SECONDS * 0.06 ? s.day + 1 : s.day,
           stats: {
             ...s.stats,
@@ -319,7 +321,7 @@ export const useGame = create<GameState>()(
             health: clamp(s.stats.health + 15),
           },
         });
-        get().say("You sleep by the fire and wake at dawn.", "good");
+        get().say("You sleep by the fire and wake in the morning light.", "good");
         get().track({ nights: 1 });
         if (s.clock > DAY_SECONDS * 0.06) get().newDay();
         return "ok";
@@ -333,11 +335,11 @@ export const useGame = create<GameState>()(
           const toDawn = nextDay ? DAY_SECONDS - s.clock + DAY_SECONDS * 0.08 : DAY_SECONDS * 0.08 - s.clock;
           const hours = toDawn / DAY_SECONDS;
           set({
-            clock: DAY_SECONDS * 0.08,
+            clock: DAY_SECONDS * 0.1,
             day: nextDay ? s.day + 1 : s.day,
             stats: { ...s.stats, energy: 100, hunger: clamp(s.stats.hunger - 18 * hours), thirst: clamp(s.stats.thirst - 22 * hours), health: clamp(s.stats.health + 30) },
           });
-          get().say("You sleep safe and dry in the hut and wake at dawn. Health +30.", "good");
+          get().say("You sleep safe and dry in the hut and wake to full daylight. Health +30.", "good");
           get().track({ nights: 1 });
           if (nextDay) get().newDay();
           return "ok";
@@ -467,6 +469,14 @@ export const useGame = create<GameState>()(
         get().say("+ 1 crab meat.", "good");
         get().track({ crabs: 1 });
         get().xp("survival", 3);
+      },
+
+      reachSummit: () => {
+        const s = get();
+        const view = ISLANDS.filter((d) => d.id !== s.island).map((d) => d.name).join(", ");
+        get().say(`You stand on the summit of ${ISLANDS[s.island].name}. Far out you can see ${view}.`, "good");
+        get().track({ summits: 1 });
+        get().xp("survival", 10);
       },
 
       findGem: () => {
