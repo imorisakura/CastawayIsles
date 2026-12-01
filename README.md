@@ -41,6 +41,23 @@ Every island has a **hut** a short walk from the dock, joined to the spring by a
 
 Also on every island: fish in the shallows (fishing spear), one buried sea chest (shovel), and three skills that level up as you play (Foraging, Survival, Seafaring), each with a perk.
 
+## Tools in hand
+
+The castaway holds the tool for the job: an axe for palms (steel if you have it), a pickaxe for rock and ore, the fishing spear for fish and crabs, the shovel for digging. Axes and pickaxes swing with a wind-up and a fast strike, the spear thrusts, and the last tool used is carried while you walk.
+
+## Graphics settings
+
+Open **Settings** from the HUD or the title menu:
+
+| Preset | What it does |
+| --- | --- |
+| Low | Renders at half resolution, no cloud or cast shadows, no wind sway or wildlife extras, fewer particles |
+| Normal | Full resolution with every effect (default) |
+| HD | Renders at your screen's pixel density, up to 2x |
+| Ultra HD | Up to 3x pixel density, fastest water, densest rain and particles |
+
+Frame rate can be capped at **60 or 120 FPS** (120 needs a 120 Hz screen), with an optional FPS counter. Changes apply immediately and are remembered in the browser.
+
 ## Music and sound
 
 Everything you hear is synthesized live in the browser (Web Audio), no audio files. Music follows the mood: a bright marimba tune by day, soft pads at night, a tense pulse in storms, a droning echo in caves, a warm pluck in the hut and a shanty at sea. Under it: waves, birds, crickets, rain, wind and cave drips. Effects cover footsteps on sand, grass, wood and stone, chopping, mining, splashes, crabs, crafting, eating, coins, gems, doors, chests, sleep and waking, level-ups and thunder. **Music** and **Sound** switches sit in the HUD and on the title menu, and are remembered in the browser. Audio starts on your first click or key press.

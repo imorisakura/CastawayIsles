@@ -11,6 +11,7 @@ import { TouchControls } from "./TouchControls";
 import { Sprite } from "./ui";
 import { WalletChip } from "./WalletChip";
 import { AudioToggles } from "./AudioToggles";
+import { SettingsButton } from "./SettingsPanel";
 
 const STATS = [
   { key: "health", label: "Health", icon: "item_ration", color: "var(--color-coral)" },
@@ -98,7 +99,10 @@ export function Hud() {
             <p>Boat: {BOATS[boat]}</p>
           </div>
           <WalletChip />
-          <AudioToggles className="pointer-events-auto" />
+          <div className="pointer-events-auto flex flex-wrap justify-end gap-2">
+            <AudioToggles />
+            <SettingsButton />
+          </div>
         </div>
       </div>
 

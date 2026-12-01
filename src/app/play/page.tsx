@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { EndScreen } from "@/components/EndScreen";
 import { AudioBoot } from "@/components/AudioToggles";
+import { FpsBadge, SettingsPanel } from "@/components/SettingsPanel";
 import { GemFound } from "@/components/GemFound";
 import { SleepOverlay } from "@/components/SleepOverlay";
 import { GameView } from "@/components/GameView";
@@ -48,6 +49,8 @@ export default function Home() {
         </>
       )}
       <EndScreen />
+      <SettingsPanel />
+      <FpsBadge />
     </main>
   );
 }

@@ -10,6 +10,7 @@ import { shortAddress } from "@/lib/solana/config";
 import { useWallet } from "@/lib/wallet/context";
 import { Diorama } from "./landing/Diorama";
 import { AudioToggles } from "./AudioToggles";
+import { SettingsButton } from "./SettingsPanel";
 import { setMood } from "@/game/audio";
 import { Sprite } from "./ui";
 
@@ -127,7 +128,10 @@ export function TitleScreen({ onPhaser }: { onPhaser: (mod: typeof import("@/gam
                 </div>
               )}
             </div>
-            <AudioToggles className="mt-3" />
+            <div className="mt-3 flex flex-wrap gap-2">
+              <AudioToggles />
+              <SettingsButton />
+            </div>
             <p className="mt-3 text-xs pointer-coarse:hidden">WASD or arrows to move, E to act, F to build a campfire, I pack, C craft, M chart.</p>
             <p className="mt-3 hidden text-xs pointer-coarse:block">Drag the stick to move, tap Act to gather and Fire to build a campfire.</p>
           </div>

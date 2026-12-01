@@ -948,6 +948,68 @@ function cairn(frame: number) {
   return p.outline();
 }
 
+/* ------------------------------------------------------------ held tools */
+
+/**
+ * Tools as the castaway holds them: drawn pointing up, the grip at the bottom centre, about
+ * three quarters of the character's height, so they read clearly in the hand.
+ */
+function heldTool(kind: "stone_axe" | "steel_axe" | "pickaxe" | "fishing_spear" | "shovel") {
+  const long = kind === "fishing_spear";
+  const H = long ? 24 : 17;
+  const p = new Px(13, H);
+  const cx = 6;
+  // Handle with a lit edge and a grip wrap near the bottom.
+  for (let y = long ? 4 : 3; y < H; y++) {
+    p.set(cx, y, COL.wood);
+    p.set(cx + 1, y, COL.barkLight);
+  }
+  for (let y = H - 5; y < H - 2; y++) {
+    p.set(cx, y, y % 2 ? COL.rope : COL.ropeDark);
+    p.set(cx + 1, y, y % 2 ? COL.ropeDark : COL.rope);
+  }
+  switch (kind) {
+    case "stone_axe":
+      p.ellipse(3.5, 4, 3.6, 2.8, (x, y, nx, ny) => ramp(ROCK, 0.55 - (nx + ny) * 0.35, x, y));
+      p.set(0, 4, COL.rockTip);
+      p.set(0, 3, COL.rockLight);
+      for (let y = 3; y < 6; y++) p.set(cx, y, COL.rope);
+      break;
+    case "steel_axe":
+      for (let y = 1; y < 8; y++) {
+        const w = 5 - Math.abs(y - 4) * 0.6;
+        for (let x = Math.round(cx - w); x < cx; x++) p.set(x, y, x <= cx - w + 1 ? COL.white : y < 4 ? COL.rockTip : COL.rockLight);
+      }
+      p.rect(cx, 2, 2, 5, COL.rockDark);
+      break;
+    case "pickaxe":
+      for (let x = 0; x < 13; x++) {
+        const y = 3 + Math.round(((x - 6) / 6) ** 2 * 3);
+        p.set(x, y, x < 2 || x > 10 ? COL.rockTip : COL.rockLight);
+        p.set(x, y + 1, COL.rockDark);
+      }
+      p.rect(cx - 1, 2, 3, 3, COL.rock);
+      break;
+    case "fishing_spear":
+      // Flint tip with a barb, lashed to a long shaft.
+      p.set(cx, 0, COL.rockTip);
+      p.rect(cx - 1, 1, 3, 2, COL.rockLight);
+      p.set(cx - 2, 3, COL.rock);
+      p.set(cx + 2, 3, COL.rock);
+      p.rect(cx, 3, 2, 1, COL.rockDark);
+      for (let y = 4; y < 7; y++) p.set(cx, y, COL.rope);
+      break;
+    case "shovel":
+      for (let y = 0; y < 7; y++) {
+        const w = y < 5 ? 3 : 2 - (y - 5);
+        for (let x = cx - w; x <= cx + w + 1; x++) p.set(x, y, x <= cx - w ? COL.rockTip : y > 4 ? COL.rockDark : COL.rock);
+      }
+      p.rect(cx - 2, 15, 6, 1, COL.barkDeep);
+      break;
+  }
+  return p.outline();
+}
+
 /** Every world sprite as a named canvas. */
 export function buildSprites(): Record<string, HTMLCanvasElement> {
   const out: Record<string, HTMLCanvasElement> = {};
@@ -1001,6 +1063,7 @@ export function buildSprites(): Record<string, HTMLCanvasElement> {
   for (let f = 0; f < 2; f++) add(`cairn_${f}`, cairn(f));
   add("signpost", signpost());
   for (const [k, px] of Object.entries(buildRoomSprites())) add(k, px);
+  for (const t of ["stone_axe", "steel_axe", "pickaxe", "fishing_spear", "shovel"] as const) add(`tool_${t}`, heldTool(t));
   for (let f = 0; f < 4; f++) add(`gem_${f}`, gem(f));
   add("chest", chest());
   for (const w of [8, 12, 18, 26]) out[`shadow_${w}`] = shadow(w).canvas();
