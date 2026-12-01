@@ -1,10 +1,17 @@
 import * as Phaser from "phaser";
 import { artKeys, getArt } from "./art";
+import { currentProfile } from "./settings";
 
 /** Shared by every Phaser scene: font, colour helper, zoom rule and the art registry. */
 export const FONT = "Pixelify Sans, monospace";
 export const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
 export const zoomFor = (w: number, h: number) => (Math.min(w, h) < 560 ? 2 : Math.max(w, h) > 2200 ? 4 : 3);
+
+/** Camera zoom for a canvas of w x h pixels, at the current render scale (graphics setting). */
+export const viewZoom = (w: number, h: number) => {
+  const s = currentProfile().renderScale;
+  return zoomFor(w / s, h / s) * s;
+};
 
 /** Registers every painted canvas as a texture and builds the animations, once per game. */
 export function registerArt(scene: Phaser.Scene) {

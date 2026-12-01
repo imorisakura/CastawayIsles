@@ -6,8 +6,10 @@ import { paintRoom } from "./gfx/rooms";
 import { SHADOW_GAP } from "./gfx/sprites";
 import { useHud } from "./hud";
 import { R, getRoom, roomWalkable, type Room } from "./interior";
-import { FONT, hex, registerArt, zoomFor } from "./sceneKit";
+import { FONT, hex, registerArt, viewZoom } from "./sceneKit";
 import { setMood, sfx } from "./audio";
+import { poseTool, toolFor, type ToolKey } from "./heldTool";
+import { currentProfile } from "./settings";
 import { count, isNight, useGame } from "./store";
 import type { WorldNode } from "./world";
 
@@ -50,6 +52,11 @@ export class InteriorScene extends Phaser.Scene {
   private ready = false;
   private stepT = 0;
   private workT = 0;
+  private tool!: Phaser.GameObjects.Image;
+  private held: ToolKey | null = null;
+  private moving = false;
+  private fpsAt = 0;
+  private walkPhase = 0;
 
   constructor() {
     super("interior");
@@ -120,12 +127,13 @@ export class InteriorScene extends Phaser.Scene {
     const e = at(room.entry.x, room.entry.y);
     this.shadow = this.add.image(e.x, e.y, "shadow_12").setAlpha(0.3).setDepth(2);
     this.player = this.add.sprite(e.x, e.y - 1, "player_up_0").setOrigin(0.5, 1);
+    this.tool = this.add.image(0, 0, "tool_pickaxe").setOrigin(0.5, 1).setVisible(false);
     this.marker = this.add.sprite(0, 0, "marker_0").setDepth(9100).setVisible(false).play("marker");
     this.chips = this.add.particles(0, 0, "chip_stone", { speed: { min: 25, max: 70 }, angle: { min: 200, max: 340 }, gravityY: 220, lifespan: 520, emitting: false }).setDepth(9200);
 
     this.dark = this.add.renderTexture(0, 0, W, H).setOrigin(0).setDepth(9500);
     const cam = this.cameras.main;
-    cam.setBackgroundColor("#07090d").setZoom(zoomFor(this.scale.width, this.scale.height)).startFollow(this.player, true, 0.14, 0.14).setRoundPixels(true);
+    cam.setBackgroundColor("#07090d").setZoom(viewZoom(this.scale.width, this.scale.height)).startFollow(this.player, true, 0.14, 0.14).setRoundPixels(true);
     if (W * cam.zoom > cam.width || H * cam.zoom > cam.height) cam.setBounds(0, 0, W, H);
     else cam.centerOn(W / 2, H / 2).stopFollow();
     cam.fadeIn(450, 7, 9, 13);
@@ -249,6 +257,7 @@ export class InteriorScene extends Phaser.Scene {
     const g = useGame.getState();
     const hud = useHud.getState();
     if (!hud.sleep) g.tick(dt);
+    this.moving = false;
     const room = this.room;
     setMood(hud.sleep ? "sleep" : room.kind === "cave" ? "cave" : "hut", g.weather);
 
@@ -271,6 +280,12 @@ export class InteriorScene extends Phaser.Scene {
     }
     const lampSpr = this.sprites.get("f-lamp");
     if (lampSpr) (lampSpr as Phaser.GameObjects.Image).setTexture(Math.floor(this.time.now / 300) % 2 ? "lamp_1" : "lamp_0");
+    const life = currentProfile().life;
+    for (const b of this.bats) b.spr.setVisible(life);
+    if (this.time.now - this.fpsAt > 500) {
+      this.fpsAt = this.time.now;
+      hud.setFps(Math.round(this.game.loop.actualFps));
+    }
     for (const b of this.bats) {
       b.ph += dt * 1.6;
       b.spr.setPosition(b.cx + Math.cos(b.ph) * b.r, b.cy + Math.sin(b.ph * 1.7) * b.r * 0.4).setFlipX(Math.sin(b.ph) > 0);
@@ -348,6 +363,8 @@ export class InteriorScene extends Phaser.Scene {
       if (vx && foot(nx, this.player.y)) this.player.x = nx;
       if (vy && foot(this.player.x, ny)) this.player.y = ny;
     }
+    this.moving = !!(vx || vy);
+    if (this.moving) this.walkPhase = (this.walkPhase + dt * 1.9) % 1;
     if (vx || vy) {
       this.stepT += dt;
       if (this.stepT > 0.3) {
@@ -384,5 +401,23 @@ export class InteriorScene extends Phaser.Scene {
     this.player.setFlipX(this.facing === "side" && this.flip);
     this.player.setDepth(100 + this.player.y);
     this.shadow.setPosition(this.player.x + 1, this.player.y - 1);
+    const inv = useGame.getState().inventory;
+    let tool: ToolKey | null;
+    let mode: "carry" | "walk" | "swing" = "carry";
+    let phase = this.walkPhase;
+    if (this.work && this.work.target.kind === "node") {
+      tool = toolFor(this.work.target.node.kind, inv);
+      if (tool) this.held = tool;
+      mode = "swing";
+      phase = (this.work.t % 0.42) / 0.42;
+    } else {
+      if (this.held && !count(inv, this.held)) this.held = null;
+      tool = this.held ?? (count(inv, "pickaxe") ? "pickaxe" : null);
+      mode = this.moving ? "walk" : "carry";
+    }
+    if (!tool) return void this.tool.setVisible(false);
+    if (this.tool.texture.key !== `tool_${tool}`) this.tool.setTexture(`tool_${tool}`);
+    this.tool.setVisible(true);
+    poseTool(this.tool, this.player, this.facing, this.flip, mode, phase);
   }
 }

@@ -22,6 +22,11 @@ interface Hud {
   sleep: { where: "hut" | "fire"; at: number } | null;
   /** Which doorway to put the player at when coming back out of a room. */
   returnTo: { place: "hut" | "cave"; island: number } | null;
+  /** Position to restore after the canvas restarts for a graphics change. */
+  resume: { island: number; x: number; y: number } | null;
+  setResume: (p: { island: number; x: number; y: number } | null) => void;
+  fps: number;
+  setFps: (n: number) => void;
   setReturnTo: (p: { place: "hut" | "cave"; island: number } | null) => void;
   startSleep: (where: "hut" | "fire") => void;
   endSleep: () => void;
@@ -50,6 +55,10 @@ export const useHud = create<Hud>((set) => ({
   setGemFound: (gemFound) => set({ gemFound }),
   sleep: null,
   returnTo: null,
+  resume: null,
+  setResume: (resume) => set({ resume }),
+  fps: 0,
+  setFps: (fps) => set((st) => (st.fps === fps ? st : { fps })),
   setReturnTo: (returnTo) => set({ returnTo }),
   startSleep: (where) => set((s) => (s.sleep ? s : { sleep: { where, at: Date.now() } })),
   endSleep: () => set({ sleep: null }),

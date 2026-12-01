@@ -1,7 +1,9 @@
 import * as Phaser from "phaser";
 import { getArt, islandArt, islandIsReady, islandThumb, loadIsland } from "./art";
-import { FONT, hex, registerArt, zoomFor } from "./sceneKit";
+import { FONT, hex, registerArt, viewZoom } from "./sceneKit";
 import { setMood, sfx } from "./audio";
+import { poseTool, toolFor, type ToolKey } from "./heldTool";
+import { currentProfile } from "./settings";
 import { CRAB, DAY_SECONDS, ISLANDS, ITEMS, NODES, type NodeKind } from "./data";
 import { COL, hash } from "./gfx/core";
 import { WATER_FRAMES, paintClouds, paintSeaTile } from "./gfx/terrain";
@@ -12,6 +14,10 @@ import { MAP_H, MAP_W, T, TILE, getIsland, hutTiles, outcropTiles, walkable, typ
 import { InteriorScene } from "./interiorScene";
 
 const SPEED = 62;
+
+/** Where the castaway stands, kept so a graphics change can restart the canvas without moving them. */
+let lastPos: { island: number; x: number; y: number } | null = null;
+export const lastPlayerPos = () => lastPos;
 const BOAT_KEYS = ["", "raft", "sailboat", "outrigger"];
 type Target =
   | { kind: "node"; node: WorldNode }
@@ -74,6 +80,14 @@ export class IslandScene extends Phaser.Scene {
   private lastStep = { x: 0, y: 0 };
   private stepT = 0;
   private workT = 0;
+  /** The tool in the castaway's hand, and a one-shot strike animation. */
+  private tool!: Phaser.GameObjects.Image;
+  private held: ToolKey | null = null;
+  private strikeAnim: { tool: ToolKey; start: number; dur: number } | null = null;
+  private moving = false;
+  private walkPhase = 0;
+  private fpsAt = 0;
+  private shadowsOn = true;
   private attackCd = 0;
   private islandId = -1;
   private unsub?: () => void;
@@ -189,9 +203,16 @@ export class IslandScene extends Phaser.Scene {
 
     // Player
     this.playerShadow = this.add.image(0, 0, "shadow_12").setAlpha(0.28).setDepth(2);
+    this.tool = this.add.image(0, 0, "tool_stone_axe").setOrigin(0.5, 1).setVisible(false);
+    this.strikeAnim = null;
     this.player = this.add.sprite(island.spawn.x * TILE + 8, island.spawn.y * TILE + 14, "player_down_0").setOrigin(0.5, 1);
     this.marker = this.add.sprite(0, 0, "marker_0").setDepth(9000).setVisible(false).play("marker");
     // Coming back out of a room: stand at its doorway, facing away from it.
+    const resume = useHud.getState().resume;
+    if (resume && resume.island === g.island) {
+      this.player.setPosition(resume.x, resume.y);
+      useHud.getState().setResume(null);
+    }
     const back = useHud.getState().returnTo;
     if (back && back.island === g.island) {
       const door = back.place === "hut" ? { x: island.hut.x, y: island.hut.y + 1 } : island.cave ? { x: island.cave.x, y: island.cave.y + 1 } : island.spawn;
@@ -247,7 +268,7 @@ export class IslandScene extends Phaser.Scene {
     this.dark = this.add.renderTexture(0, 0, W, H).setOrigin(0).setDepth(9600);
 
     const cam = this.cameras.main;
-    cam.setZoom(zoomFor(this.scale.width, this.scale.height)).setBounds(0, 0, W, H).startFollow(this.player, true, 0.14, 0.14).setRoundPixels(true);
+    cam.setZoom(viewZoom(this.scale.width, this.scale.height)).setBounds(0, 0, W, H).startFollow(this.player, true, 0.14, 0.14).setRoundPixels(true);
     cam.setBackgroundColor(COL.abyss);
     this.scale.on("resize", this.onResize, this);
 
@@ -306,7 +327,7 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private onResize(size: Phaser.Structs.Size) {
-    this.cameras.main.setZoom(zoomFor(size.width, size.height));
+    this.cameras.main.setZoom(viewZoom(size.width, size.height));
   }
 
   /* ---------------------------------------------------------------- world */
@@ -682,7 +703,7 @@ export class IslandScene extends Phaser.Scene {
         this.summitSeen = true;
         this.popText("Summit!", this.player.x, this.player.y - 26, COL.flame);
         this.cameras.main.zoomTo(Math.max(1, this.cameras.main.zoom - 1), 900, "Sine.easeInOut", false, (_c: Phaser.Cameras.Scene2D.Camera, progress: number) => {
-          if (progress === 1) this.time.delayedCall(2200, () => this.cameras.main.zoomTo(zoomFor(this.scale.width, this.scale.height), 900, "Sine.easeInOut"));
+          if (progress === 1) this.time.delayedCall(2200, () => this.cameras.main.zoomTo(viewZoom(this.scale.width, this.scale.height), 900, "Sine.easeInOut"));
         });
         sfx("fanfare");
         return g.reachSummit();
@@ -726,6 +747,11 @@ export class IslandScene extends Phaser.Scene {
     const g = useGame.getState();
     this.attackCd = 0.45;
     const armed = count(g.inventory, "fishing_spear") || count(g.inventory, "steel_axe") || count(g.inventory, "stone_axe");
+    const weapon = toolFor("crab", g.inventory);
+    if (weapon) {
+      this.held = weapon;
+      this.strikeAnim = { tool: weapon, start: this.time.now, dur: 320 };
+    }
     c.hp -= armed ? 2 : 1;
     sfx("whoosh");
     sfx("hit");
@@ -808,24 +834,35 @@ export class IslandScene extends Phaser.Scene {
     const g = useGame.getState();
     const hud = useHud.getState();
     if (!hud.sleep) g.tick(dt);
+    this.moving = false;
     const night = isNight(g.clock);
     const storm = g.weather === "storm";
     const wet = g.weather !== "clear";
     setMood(hud.sleep ? "sleep" : storm ? "storm" : night ? "night" : "day", g.weather);
 
     // Water and palms move faster in a storm.
-    const wf = Math.floor(this.time.now / (storm ? 90 : 150)) % WATER_FRAMES;
+    const prof = currentProfile();
+    lastPos = { island: this.islandId, x: this.player.x, y: this.player.y };
+    if (this.time.now - this.fpsAt > 500) {
+      this.fpsAt = this.time.now;
+      hud.setFps(Math.round(this.game.loop.actualFps));
+    }
+    if (prof.castShadows !== this.shadowsOn) {
+      this.shadowsOn = prof.castShadows;
+      for (const sh of this.shadows.values()) sh.setAlpha(prof.castShadows ? 0.24 : 0);
+    }
+    const wf = Math.floor(this.time.now / (storm ? prof.waterMs * 0.6 : prof.waterMs)) % WATER_FRAMES;
     if (wf !== this.waterFrame) {
       this.waterFrame = wf;
       this.water.setTexture(`water_${this.islandId}_${wf}`);
     }
     const sway = this.time.now / (storm ? 140 : 420);
-    for (const p of this.palms) {
+    if (prof.sway) for (const p of this.palms) {
       if (p.img.texture.key === "palm_stump") continue;
       this.retexture(p.node, p.img, `palm_${p.v}_${Math.floor(sway + p.phase) % 3}`);
     }
     const gust = this.time.now / (storm ? 180 : 650);
-    for (const d of this.decor) {
+    if (prof.sway) for (const d of this.decor) {
       const key = `${d.kind}_${d.v}_${Math.floor(gust + d.phase) % 2}`;
       if (d.img.texture.key !== key) d.img.setTexture(key);
     }
@@ -859,7 +896,7 @@ export class IslandScene extends Phaser.Scene {
     // Cloud shadows drift with the wind by day.
     this.clouds.tilePositionX += dt * (storm ? 14 : 4);
     this.clouds.tilePositionY += dt * (storm ? 5 : 1.5);
-    this.clouds.setAlpha((storm ? 0.22 : wet ? 0.16 : 0.1) * (1 - Math.min(1, darkness / 0.4)));
+    this.clouds.setAlpha(prof.clouds ? (storm ? 0.22 : wet ? 0.16 : 0.1) * (1 - Math.min(1, darkness / 0.4)) : 0);
     const lamp = darkness > 0.2;
     const hutKey = lamp ? "hut_lit" : "hut";
     if (this.hutSpr.texture.key !== hutKey) this.hutSpr.setTexture(hutKey);
@@ -881,20 +918,20 @@ export class IslandScene extends Phaser.Scene {
     const view = this.cameras.main.worldView;
     this.rain.setPosition(view.x - 20, view.y - 10);
     this.rain.emitting = wet;
-    if (wet) this.rain.frequency = storm ? 8 : 22;
+    if (wet) this.rain.frequency = (storm ? 8 : 22) / prof.particles;
     if (storm && Math.random() < 0.0016) {
       this.cameras.main.flash(140, 230, 240, 255);
       this.time.delayedCall(250 + Math.random() * 900, () => sfx("thunder"));
     }
     this.flies.setPosition(this.player.x, this.player.y);
-    this.flies.emitting = darkness > 0.35 && !wet;
+    this.flies.emitting = darkness > 0.35 && !wet && prof.life;
 
     if (this.gemSpr) {
       const d = Math.hypot(this.gemSpr.x - this.player.x, this.gemSpr.y - this.player.y);
       this.gemSpr.setAlpha(Math.max(0, Math.min(1, (70 - d) / 40)));
       if (d < 110 && Math.random() < dt * 0.8) this.burst("splash", this.gemSpr.x + (Math.random() - 0.5) * 6, this.gemSpr.y - 8, 1);
     }
-    this.updateGulls(dt, night || wet);
+    this.updateGulls(dt, night || wet || !prof.life);
     this.updateFish(dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
 
@@ -981,6 +1018,8 @@ export class IslandScene extends Phaser.Scene {
       if (vy && foot(this.player.x, ny)) this.player.y = ny;
     }
 
+    this.moving = !!(vx || vy);
+    if (this.moving) this.walkPhase = (this.walkPhase + dt * 1.9) % 1;
     if (vx || vy) {
       this.stepT += dt * (Math.hypot(vx, vy) || 1);
       if (this.stepT > 0.3) {
@@ -993,8 +1032,8 @@ export class IslandScene extends Phaser.Scene {
         this.flip = vx < 0;
       } else this.facing = vy > 0 ? "down" : "up";
       this.player.play(`walk_${this.facing}`, true);
-      // Footprints in the sand
-      if (this.tileAt(this.player.x, this.player.y - 2).t === T.Sand && Math.hypot(this.player.x - this.lastStep.x, this.player.y - this.lastStep.y) > 7) {
+      // Footprints in the sand (not on Low)
+      if (prof.life && this.tileAt(this.player.x, this.player.y - 2).t === T.Sand && Math.hypot(this.player.x - this.lastStep.x, this.player.y - this.lastStep.y) > 7) {
         this.lastStep = { x: this.player.x, y: this.player.y };
         const step = this.add.image(this.player.x + (Math.random() < 0.5 ? -2 : 2), this.player.y - 1, "step").setDepth(1.5);
         this.tweens.add({ targets: step, alpha: 0, delay: 2500, duration: 1500, onComplete: () => step.destroy() });
@@ -1049,6 +1088,40 @@ export class IslandScene extends Phaser.Scene {
     this.player.setFlipX(this.facing === "side" && this.flip);
     this.player.setDepth(100 + this.player.y);
     this.playerShadow.setPosition(this.player.x + 1, this.player.y - 1);
+    this.syncTool();
+  }
+
+  /** Shows the right tool in hand: swinging or thrusting while working, carried otherwise. */
+  private syncTool() {
+    const inv = useGame.getState().inventory;
+    let tool: ToolKey | null = null;
+    let mode: "carry" | "walk" | "swing" | "thrust" = "carry";
+    let phase = 0;
+    if (this.work) {
+      const t = this.work.target;
+      const k = t.kind === "node" ? t.node.kind : t.kind;
+      tool = toolFor(k, inv);
+      if (tool) this.held = tool;
+      mode = tool === "fishing_spear" ? "thrust" : "swing";
+      phase = tool === "fishing_spear" ? Math.min(1, this.work.t / this.work.dur) : (this.work.t % 0.42) / 0.42;
+    } else if (this.strikeAnim && this.time.now - this.strikeAnim.start < this.strikeAnim.dur) {
+      tool = this.strikeAnim.tool;
+      mode = tool === "fishing_spear" ? "thrust" : "swing";
+      phase = (this.time.now - this.strikeAnim.start) / this.strikeAnim.dur;
+    } else {
+      // Put away a tool that is no longer in the pack (a new game, for example).
+      if (this.held && !count(inv, this.held)) this.held = null;
+      tool = this.held;
+      mode = this.moving ? "walk" : "carry";
+      phase = this.walkPhase;
+    }
+    if (!tool) {
+      this.tool.setVisible(false);
+      return;
+    }
+    if (this.tool.texture.key !== `tool_${tool}`) this.tool.setTexture(`tool_${tool}`);
+    this.tool.setVisible(true);
+    poseTool(this.tool, this.player, this.facing, this.flip, mode, phase);
   }
 }
 
@@ -1067,7 +1140,7 @@ export class SailScene extends Phaser.Scene {
     for (let f = 0; f < 4; f++) if (!this.textures.exists(`sea_${f}`)) this.textures.addCanvas(`sea_${f}`, paintSeaTile(f));
     for (const id of [from, to]) if (!this.textures.exists(`thumb_${id}`)) this.textures.addCanvas(`thumb_${id}`, islandThumb(id));
     const cam = this.cameras.main;
-    const zoom = zoomFor(this.scale.width, this.scale.height);
+    const zoom = viewZoom(this.scale.width, this.scale.height);
     cam.setZoom(zoom);
     const W = Math.ceil(cam.width / zoom);
     const H = Math.ceil(cam.height / zoom);
@@ -1115,16 +1188,20 @@ export class SailScene extends Phaser.Scene {
   }
 }
 
-/** Phaser game config used by the React wrapper. */
-export function makeConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
+/** Phaser game config used by the React wrapper. The first scene listed is the one that starts. */
+export function makeConfig(parent: HTMLElement, opts: { fps: number; first: "island" | "sail" | "interior"; renderScale: number }): Phaser.Types.Core.GameConfig {
+  const all = { island: IslandScene, sail: SailScene, interior: InteriorScene };
+  const order = [opts.first, ...(["island", "sail", "interior"] as const).filter((k) => k !== opts.first)];
   return {
     type: Phaser.AUTO,
     parent,
     backgroundColor: COL.abyss,
     pixelArt: true,
     roundPixels: true,
-    scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },
-    scene: [IslandScene, SailScene, InteriorScene],
+    fps: { target: opts.fps, limit: opts.fps, smoothStep: false },
+    // Fixed-size canvas at the render scale, displayed at the window size (GameView resizes it).
+    scale: { mode: Phaser.Scale.NONE, width: Math.round(parent.clientWidth * opts.renderScale), height: Math.round(parent.clientHeight * opts.renderScale), zoom: 1 / opts.renderScale },
+    scene: order.map((k) => all[k]),
     audio: { noAudio: true },
   };
 }
