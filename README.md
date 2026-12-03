@@ -1,5 +1,7 @@
 # Castaway Isles
 
+**Play now: [castawayland.vercel.app](https://castawayland.vercel.app)** (game at [/play](https://castawayland.vercel.app/play)). Runs on Solana devnet; RLO is a test token with no value.
+
 A 2D pixel survival game. You wash up on Wreck Cay with nothing. Gather driftwood, fiber and stone, craft an axe and a raft, fend off the crabs, then sail island to island, upgrading to a sailboat and an outrigger, until you can light the beacon on Beacon Isle and get rescued.
 
 - `/` is the dApp: a live diorama of the island, on-chain stats and activity from the game pool, the islands, the market, rewards, the starter faucet and the RLO token.
