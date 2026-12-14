@@ -24,7 +24,7 @@ export function EndScreen() {
     <div className="fixed inset-0 z-40 grid place-items-center p-4">
       <Diorama className="fixed inset-0" />
       <div className="plank relative w-full max-w-md p-5 pt-6 text-center">
-        <h2 className="text-3xl font-bold">{rescued ? "Rescued!" : "Lost at sea"}</h2>
+        <h2 className="text-3xl font-bold">{rescued ? "Rescued" : "Lost at sea"}</h2>
         <p className="cloth mt-3 p-3">
           {rescued
             ? `A passing ship saw the beacon on ${ISLANDS[3].name}. You survived ${day} day${day === 1 ? "" : "s"}.`

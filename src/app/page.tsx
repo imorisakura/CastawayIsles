@@ -4,7 +4,7 @@ import { Diorama } from "@/components/landing/Diorama";
 import { ActivityFeed, StatStrip, TokenCard } from "@/components/landing/Live";
 import { Nav } from "@/components/landing/Nav";
 import { IslandMap, Rlo, Sprite } from "@/components/ui";
-import { BOATS, DIFFICULTY, FAUCET_RLO, FAUCET_SOL, GEM_REWARD, ISLANDS, SHOP, SKILLS, type NodeKind } from "@/game/data";
+import { BOATS, DIFFICULTY, GEM_REWARD, ISLANDS, SHOP, SKILLS, type NodeKind } from "@/game/data";
 import { KIND_LABEL, TASKS, type TaskKind } from "@/game/tasks";
 
 const STEPS = [
@@ -171,7 +171,7 @@ export default function Home() {
       <Section id="rewards" tone="sea" title="Rewards" intro="Paid in RLO from the game pool. The server keeps its own reward table, and every claim leaves a memo on chain so nothing is paid twice.">
         <div id="faucet" className="plank p-4 pt-5">
           <h3 className="mb-3 text-xl font-bold text-cloth [text-shadow:2px_2px_0_var(--color-ink)]">
-            Starter faucet: {FAUCET_SOL} devnet SOL and {FAUCET_RLO} RLO, once per wallet
+            First supplies
           </h3>
           <FaucetCard />
         </div>

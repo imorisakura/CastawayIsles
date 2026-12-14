@@ -26,7 +26,7 @@ export function AudioToggles({ className = "" }: { className?: string }) {
   return (
     <div className={`flex gap-2 ${className}`}>
       <button
-        className={`board ${music ? "board-cloth" : "board-sea"} !min-h-8 !px-2 text-sm`}
+        className={`board ${music ? "board-cloth" : "board-sea"} !min-h-8 !px-2 text-sm whitespace-nowrap`}
         aria-pressed={music}
         title={music ? "Turn music off" : "Turn music on"}
         onClick={() => {
@@ -38,7 +38,7 @@ export function AudioToggles({ className = "" }: { className?: string }) {
         Music {music ? "on" : "off"}
       </button>
       <button
-        className={`board ${fx ? "board-cloth" : "board-sea"} !min-h-8 !px-2 text-sm`}
+        className={`board ${fx ? "board-cloth" : "board-sea"} !min-h-8 !px-2 text-sm whitespace-nowrap`}
         aria-pressed={fx}
         title={fx ? "Turn sound effects off" : "Turn sound effects on"}
         onClick={() => {

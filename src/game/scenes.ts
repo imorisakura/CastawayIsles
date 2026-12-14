@@ -701,7 +701,7 @@ export class IslandScene extends Phaser.Scene {
       case "summit":
         if (this.summitSeen) return;
         this.summitSeen = true;
-        this.popText("Summit!", this.player.x, this.player.y - 26, COL.flame);
+        this.popText("Summit", this.player.x, this.player.y - 26, COL.flame);
         this.cameras.main.zoomTo(Math.max(1, this.cameras.main.zoom - 1), 900, "Sine.easeInOut", false, (_c: Phaser.Cameras.Scene2D.Camera, progress: number) => {
           if (progress === 1) this.time.delayedCall(2200, () => this.cameras.main.zoomTo(viewZoom(this.scale.width, this.scale.height), 900, "Sine.easeInOut"));
         });
@@ -711,7 +711,7 @@ export class IslandScene extends Phaser.Scene {
         const gs = this.gemSpr;
         if (!gs) return;
         this.burst("splash", gs.x, gs.y - 6, 14);
-        this.popText("Hidden gem!", gs.x, gs.y - 16, COL.lagoonLight);
+        this.popText("Hidden gem", gs.x, gs.y - 16, COL.lagoonLight);
         this.tweens.add({ targets: gs, y: gs.y - 14, alpha: 0, duration: 700, onComplete: () => gs.destroy() });
         this.gemSpr = undefined;
         sfx("gem");
@@ -796,7 +796,7 @@ export class IslandScene extends Phaser.Scene {
       this.burst("sand_puff", x, y - 2, 12);
       const chest = this.add.image(x, y, "chest").setOrigin(0.5, 1).setDepth(100 + y);
       this.tweens.add({ targets: chest, y: y - 8, duration: 300, yoyo: true, hold: 900, onComplete: () => this.tweens.add({ targets: chest, alpha: 0, duration: 400, onComplete: () => chest.destroy() }) });
-      this.popText("Sea chest!", x, y - 14, COL.flame);
+      this.popText("Sea chest", x, y - 14, COL.flame);
       sfx("chest");
       g.digTreasure();
       return;

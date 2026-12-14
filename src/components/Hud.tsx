@@ -71,7 +71,7 @@ export function Hud() {
     <div className="pointer-events-none fixed inset-0 z-10 p-3 text-sm">
       {hurtAt > 0 && <div key={hurtAt} className="hurt pointer-events-none fixed inset-0" aria-hidden="true" />}
       <div className="flex items-start justify-between gap-3">
-        <div className="plank pointer-events-auto w-56 p-3 pt-4">
+        <div className="plank pointer-events-auto w-40 shrink-0 p-3 pt-4 sm:w-56">
           <ul className="space-y-1.5">
             {STATS.map((s) => {
               const v = Math.round(stats[s.key]);
@@ -79,11 +79,11 @@ export function Hud() {
               return (
                 <li key={s.key} className="flex items-center gap-2" title={s.label}>
                   <Sprite name={s.icon} size={18} />
-                  <span className="w-12 font-semibold">{s.label}</span>
-                  <span className="bar flex-1">
+                  <span className="sr-only sm:not-sr-only sm:w-14 sm:shrink-0 sm:font-semibold">{s.label}</span>
+                  <span className="bar min-w-10 flex-1">
                     <span style={{ width: `${v}%`, background: s.color }} />
                   </span>
-                  <span className={`w-7 text-right tabular-nums ${low ? "font-bold text-coral" : ""}`}>{v}</span>
+                  <span className={`w-7 shrink-0 text-right tabular-nums ${low ? "font-bold text-coral" : ""}`}>{v}</span>
                 </li>
               );
             })}
